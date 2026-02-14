@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Divide and Conquer Visualization</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        :root {
+            --primary: #4f46e5;
+            --secondary: #10b981;
+            --accent: #f59e0b;
+            --bg: #0f172a;
+        }
+
+        body {
+            background-color: var(--bg);
+            color: white;
+            font-family: 'Inter', system-ui, -apple-system, sans-serif;
+            overflow-x: hidden;
+        }
+
+        .node {
+            transition: all 0.5s cubic-bezier(0.4, 0, 0.2, 1);
+            position: relative;
+        }
+
+        .array-container {
+            display: flex;
+            gap: 4px;
+            justify-content: center;
+            padding: 8px;
+            border-radius: 8px;
+            background: rgba(255, 255, 255, 0.05);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            min-width: fit-content;
+        }
+
+        .element {
+            width: 32px;
+            height: 32px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: var(--primary);
+            border-radius: 4px;
+            font-size: 0.875rem;
+            font-weight: 600;
+            transition: transform 0.3s, background-color 0.3s;
+        }
+
+        .element.active-root { background-color: var(--accent); transform: scale(1.1); }
+        .element.splitting { background-color: var(--accent); }
+        .element.merging { background-color: var(--secondary); }
+        .element.sorted { background-color: #059669; }
+
+        .controls-card {
+            background: rgba(30, 41, 59, 0.8);
+            backdrop-filter: blur(8px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        #visualization-area {
+            min-height: 700px;
+            perspective: 1000px;
+        }
+
+        .tree-node {
+            border: 2px solid var(--secondary);
+            border-radius: 50%;
+            width: 40px;
+            height: 40px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: var(--bg);
+            z-index: 10;
+        }
+
+        .connector {
+            position: absolute;
+            background: rgba(255, 255, 255, 0.2);
+            height: 2px;
+            transform-origin: 0 0;
+            z-index: 0;
+        }
+    </style>
+</head>
+<body class="p-4 md:p-8">
+    <div class="max-w-6xl mx-auto">
+        <header class="mb-8 text-center">
+            <h1 class="text-4xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-indigo-400 to-emerald-400">
+                Divide & Conquer Explorer
+            </h1>
+            <p class="text-slate-400 mt-2">Visualizing recursive problem decomposition</p>
+        </header>
+
+        <div class="grid grid-cols-1 lg:grid-cols-4 gap-6">
+            <!-- Controls -->
+            <div class="lg:col-span-1 space-y-4">
+                <div class="controls-card p-6 rounded-2xl shadow-xl">
+                    <h2 class="text-lg font-semibold mb-4 flex items-center gap-2">
+                        <span>⚙️</span> Settings
+                    </h2>
+                    
+                    <div class="space-y-4">
+                        <div>
+                            <label class="block text-sm text-slate-400 mb-2">Algorithm</label>
+                            <select id="algo-select" class="w-full bg-slate-800 border border-slate-700 rounded-lg p-2 text-sm focus:ring-2 focus:ring-indigo-500 outline-none">
+                                <option value="mergeSort">Merge Sort (Sort)</option>
+                                <option value="buildBST">Balanced BST (Search Structure)</option>
+                            </select>
+                        </div>
+
+                        <button id="start-btn" class="w-full bg-indigo-600 hover:bg-indigo-500 text-white font-bold py-3 rounded-xl transition-all active:scale-95">
+                            Run Algorithm
+                        </button>
+                        <button id="reset-btn" class="w-full bg-slate-700 hover:bg-slate-600 text-white font-bold py-3 rounded-xl transition-all">
+                            New Input
+                        </button>
+                        
+                        <div class="pt-4 border-t border-slate-700">
+                            <label class="block text-sm text-slate-400 mb-2">Speed</label>
+                            <input type="range" id="speed-range" min="100" max="1500" value="600" step="50" class="w-full accent-indigo-500">
+                        </div>
+                    </div>
+                </div>
+
+                <div class="controls-card p-6 rounded-2xl shadow-xl">
+                    <h2 class="text-lg font-semibold mb-2">Console</h2>
+                    <div id="status-text" class="text-xs text-slate-300 font-mono leading-relaxed">Ready...</div>
+                </div>
+            </div>
+
+            <!-- Main Visualization -->
+            <div class="lg:col-span-3">
+                <div id="visualization-area" class="relative bg-slate-900/50 rounded-3xl border border-slate-800 p-8 flex flex-col items-center overflow-auto">
+                    <!-- Dynamic content -->
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const visualArea = document.getElementById('visualization-area');
+        const startBtn = document.getElementById('start-btn');
+        const resetBtn = document.getElementById('reset-btn');
+        const speedInput = document.getElementById('speed-range');
+        const statusText = document.getElementById('status-text');
+        const algoSelect = document.getElementById('algo-select');
+
+        let isRunning = false;
+        let currentArray = [];
+        
+        function generateArray(size = 7) {
+            const arr = Array.from({ length: size }, () => Math.floor(Math.random() * 99) + 1);
+            return algoSelect.value === 'buildBST' ? arr.sort((a, b) => a - b) : arr;
+        }
+
+        function createArrayDOM(arr, activeIndex = -1) {
+            const container = document.createElement('div');
+            container.className = 'array-container';
+            arr.forEach((val, idx) => {
+                const el = document.createElement('div');
+                el.className = `element ${idx === activeIndex ? 'active-root' : ''}`;
+                el.textContent = val;
+                container.appendChild(el);
+            });
+            return container;
+        }
+
+        const sleep = () => new Promise(resolve => setTimeout(resolve, 1600 - parseInt(speedInput.value)));
+
+        // --- MERGE SORT ---
+        async function mergeSort(arr, parentElement) {
+            const node = document.createElement('div');
+            node.className = 'node flex flex-col items-center mb-8';
+            node.appendChild(createArrayDOM(arr));
+            parentElement.appendChild(node);
+
+            if (arr.length <= 1) {
+                node.querySelector('.array-container').classList.add('sorted');
+                return arr;
+            }
+
+            statusText.innerHTML += `<br>> Splitting ${JSON.stringify(arr)}`;
+            node.querySelectorAll('.element').forEach(el => el.classList.add('splitting'));
+            await sleep();
+
+            const mid = Math.floor(arr.length / 2);
+            const leftArr = arr.slice(0, mid);
+            const rightArr = arr.slice(mid);
+
+            const childrenContainer = document.createElement('div');
+            childrenContainer.className = 'flex gap-8 mt-8 w-full justify-center';
+            node.appendChild(childrenContainer);
+
+            const leftSorted = await mergeSort(leftArr, childrenContainer);
+            const rightSorted = await mergeSort(rightArr, childrenContainer);
+
+            const merged = [];
+            let i = 0, j = 0;
+            const container = node.querySelector('.array-container');
+            container.classList.add('merging');
+
+            while (i < leftSorted.length && j < rightSorted.length) {
+                merged.push(leftSorted[i] <= rightSorted[j] ? leftSorted[i++] : rightSorted[j++]);
+                updateDisplay(container, merged, false);
+                await sleep();
+            }
+            while (i < leftSorted.length) merged.push(leftSorted[i++]);
+            while (j < rightSorted.length) merged.push(rightSorted[j++]);
+            
+            updateDisplay(container, merged, true);
+            statusText.innerHTML += `<br>> Merged into ${JSON.stringify(merged)}`;
+            return merged;
+        }
+
+        // --- BST BUILDER ---
+        async function buildBST(arr, parentElement) {
+            const node = document.createElement('div');
+            node.className = 'node flex flex-col items-center mb-8';
+            
+            // Show current segment being considered
+            const arrayView = createArrayDOM(arr);
+            node.appendChild(arrayView);
+            parentElement.appendChild(node);
+
+            if (arr.length === 0) return null;
+
+            await sleep();
+            const midIdx = Math.floor(arr.length / 2);
+            const rootValue = arr[midIdx];
+            
+            // Highlight the "Conquer" step (picking the root)
+            arrayView.children[midIdx].classList.add('active-root');
+            statusText.innerHTML += `<br>> Picking middle ${rootValue} as root`;
+            await sleep();
+
+            const bstNodeDisplay = document.createElement('div');
+            bstNodeDisplay.className = 'tree-node mt-4 font-bold text-emerald-400 border-emerald-500 shadow-[0_0_15px_rgba(16,185,129,0.3)]';
+            bstNodeDisplay.textContent = rootValue;
+            node.appendChild(bstNodeDisplay);
+
+            const childrenContainer = document.createElement('div');
+            childrenContainer.className = 'flex gap-12 mt-8 w-full justify-center';
+            node.appendChild(childrenContainer);
+
+            const leftPart = arr.slice(0, midIdx);
+            const rightPart = arr.slice(midIdx + 1);
+
+            await buildBST(leftPart, childrenContainer);
+            await buildBST(rightPart, childrenContainer);
+        }
+
+        function updateDisplay(container, arr, isDone) {
+            container.innerHTML = '';
+            arr.forEach(val => {
+                const el = document.createElement('div');
+                el.className = `element ${isDone ? 'sorted' : 'merging'}`;
+                el.textContent = val;
+                container.appendChild(el);
+            });
+        }
+
+        function init() {
+            visualArea.innerHTML = '';
+            currentArray = generateArray(7);
+            visualArea.appendChild(createArrayDOM(currentArray));
+            statusText.innerHTML = `Input: [${currentArray.join(', ')}]`;
+            isRunning = false;
+            startBtn.disabled = false;
+        }
+
+        startBtn.addEventListener('click', async () => {
+            if (isRunning) return;
+            isRunning = true;
+            startBtn.disabled = true;
+            visualArea.innerHTML = '';
+            
+            const mode = algoSelect.value;
+            if (mode === 'mergeSort') {
+                await mergeSort(currentArray, visualArea);
+            } else {
+                await buildBST(currentArray, visualArea);
+            }
+            
+            isRunning = false;
+            startBtn.disabled = false;
+        });
+
+        resetBtn.addEventListener('click', init);
+        algoSelect.addEventListener('change', init);
+
+        window.onload = init;
+    </script>
+</body>
+</html>

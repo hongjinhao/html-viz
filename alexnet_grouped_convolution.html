@@ -1,0 +1,450 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AlexNet Grouping Visualization</title>
+    <style>
+        :root {
+            --bg-color: #0f172a;
+            --card-bg: #1e293b;
+            --text-color: #f8fafc;
+            --accent-blue: #3b82f6;
+            --accent-red: #ef4444;
+            --accent-green: #22c55e;
+            --line-inactive: #334155;
+        }
+
+        body {
+            font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            margin: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            min-height: 100vh;
+        }
+
+        .container {
+            width: 95%;
+            max-width: 1000px;
+            margin-top: 20px;
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+        }
+
+        header {
+            text-align: center;
+        }
+
+        h1 {
+            margin: 0 0 10px 0;
+            font-weight: 300;
+            letter-spacing: 1px;
+        }
+
+        p.subtitle {
+            color: #94a3b8;
+            margin: 0;
+        }
+
+        .controls {
+            display: flex;
+            justify-content: center;
+            gap: 20px;
+            background: var(--card-bg);
+            padding: 15px;
+            border-radius: 12px;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
+        }
+
+        button {
+            padding: 10px 24px;
+            border: none;
+            border-radius: 8px;
+            font-size: 1rem;
+            cursor: pointer;
+            transition: all 0.2s;
+            font-weight: 600;
+        }
+
+        button.active {
+            transform: scale(1.05);
+            box-shadow: 0 0 15px rgba(59, 130, 246, 0.5);
+        }
+
+        #btn-standard {
+            background-color: var(--accent-blue);
+            color: white;
+        }
+
+        #btn-grouped {
+            background-color: var(--accent-red);
+            color: white;
+        }
+
+        button:hover {
+            opacity: 0.9;
+        }
+
+        .visualization-area {
+            position: relative;
+            background: var(--card-bg);
+            border-radius: 12px;
+            padding: 20px;
+            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1);
+            overflow: hidden;
+        }
+
+        canvas {
+            display: block;
+            margin: 0 auto;
+            background: radial-gradient(circle at center, #263345 0%, #1e293b 70%);
+            border-radius: 8px;
+        }
+
+        .stats-panel {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 20px;
+            margin-top: 20px;
+        }
+
+        .stat-card {
+            background: var(--card-bg);
+            padding: 20px;
+            border-radius: 12px;
+            border-left: 5px solid var(--accent-blue);
+        }
+
+        .stat-card.grouped {
+            border-left-color: var(--accent-red);
+        }
+
+        .stat-title {
+            font-size: 0.9rem;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            color: #94a3b8;
+            margin-bottom: 5px;
+        }
+
+        .stat-value {
+            font-size: 1.5rem;
+            font-weight: bold;
+        }
+
+        .formula {
+            font-family: 'Courier New', monospace;
+            background: rgba(0,0,0,0.3);
+            padding: 5px 10px;
+            border-radius: 4px;
+            margin-top: 10px;
+            display: inline-block;
+            font-size: 0.9rem;
+        }
+
+        .legend {
+            display: flex;
+            justify-content: center;
+            gap: 20px;
+            margin-top: 10px;
+            font-size: 0.9rem;
+            color: #cbd5e1;
+        }
+
+        .legend-item {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .dot {
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <header>
+            <h1>AlexNet Grouped Convolution</h1>
+            <p class="subtitle">Visualizing Computational Reduction (Groups = 2)</p>
+        </header>
+
+        <div class="controls">
+            <button id="btn-standard" class="active" onclick="setMode('standard')">Standard Convolution</button>
+            <button id="btn-grouped" onclick="setMode('grouped')">AlexNet Grouped (g=2)</button>
+        </div>
+
+        <div class="visualization-area">
+            <canvas id="visualCanvas" width="900" height="500"></canvas>
+            
+            <div class="legend">
+                <div class="legend-item"><div class="dot" style="background: #60a5fa"></div>Input Channels</div>
+                <div class="legend-item"><div class="dot" style="background: #fbbf24"></div>Kernel / Filter</div>
+                <div class="legend-item"><div class="dot" style="background: #4ade80"></div>Output Feature Map</div>
+            </div>
+        </div>
+
+        <div class="stats-panel">
+            <div class="stat-card" id="card-standard">
+                <div class="stat-title">Standard Complexity</div>
+                <div class="stat-value" id="ops-standard">100% Operations</div>
+                <div class="formula">Ops ≈ Cin × Cout × K²</div>
+                <p style="font-size: 0.9rem; color: #cbd5e1; margin-top: 10px;">
+                    Every input channel connects to every output filter. The matrix is fully dense.
+                </p>
+            </div>
+            <div class="stat-card grouped" id="card-grouped" style="opacity: 0.5;">
+                <div class="stat-title">Grouped Complexity</div>
+                <div class="stat-value" id="ops-grouped">50% Operations</div>
+                <div class="formula">Ops ≈ (Cin/2) × (Cout/2) × 2</div>
+                <p style="font-size: 0.9rem; color: #cbd5e1; margin-top: 10px;">
+                    Inputs and filters are split. Cross-talk between groups is removed (Zero connections).
+                </p>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('visualCanvas');
+        const ctx = canvas.getContext('2d');
+        let mode = 'standard'; // 'standard' or 'grouped'
+        let animationId;
+        let time = 0;
+
+        // Configuration
+        const config = {
+            inputX: 150,
+            outputX: 750,
+            layerY: 250,
+            boxHeight: 40,
+            boxWidth: 20,
+            gap: 15,
+            channels: 8 // Representing the 'depth' visually
+        };
+
+        // UI Element References
+        const btnStandard = document.getElementById('btn-standard');
+        const btnGrouped = document.getElementById('btn-grouped');
+        const cardStandard = document.getElementById('card-standard');
+        const cardGrouped = document.getElementById('card-grouped');
+
+        function setMode(newMode) {
+            mode = newMode;
+            
+            // UI Updates
+            if (mode === 'standard') {
+                btnStandard.classList.add('active');
+                btnGrouped.classList.remove('active');
+                cardStandard.style.opacity = '1';
+                cardGrouped.style.opacity = '0.5';
+            } else {
+                btnStandard.classList.remove('active');
+                btnGrouped.classList.add('active');
+                cardStandard.style.opacity = '0.5';
+                cardGrouped.style.opacity = '1';
+            }
+            
+            // Reset animation timing slightly to smooth transition
+            time = 0;
+        }
+
+        function drawRect(x, y, w, h, color, label, alpha=1) {
+            ctx.globalAlpha = alpha;
+            ctx.fillStyle = color;
+            ctx.beginPath();
+            ctx.roundRect(x, y, w, h, 4);
+            ctx.fill();
+            
+            if (label) {
+                ctx.fillStyle = '#fff';
+                ctx.font = '10px Arial';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(label, x + w/2, y + h/2);
+            }
+            ctx.globalAlpha = 1;
+        }
+
+        function drawConnection(x1, y1, x2, y2, isActive, color, isGroupCross) {
+            ctx.beginPath();
+            ctx.moveTo(x1, y1);
+            
+            // Bezier curve for smoother visuals
+            const cp1x = x1 + (x2 - x1) * 0.5;
+            const cp2x = x2 - (x2 - x1) * 0.5;
+            
+            ctx.bezierCurveTo(cp1x, y1, cp2x, y2, x2, y2);
+            
+            if (isGroupCross && mode === 'grouped') {
+                // Dashed line for removed connections
+                ctx.strokeStyle = '#334155';
+                ctx.setLineDash([5, 5]);
+                ctx.lineWidth = 1;
+                ctx.globalAlpha = 0.2;
+            } else if (isActive) {
+                // Active calculation pulse
+                ctx.strokeStyle = color;
+                ctx.setLineDash([]);
+                ctx.lineWidth = 2;
+                ctx.globalAlpha = 1;
+                ctx.shadowBlur = 10;
+                ctx.shadowColor = color;
+            } else {
+                // Idle connection
+                ctx.strokeStyle = '#334155';
+                ctx.setLineDash([]);
+                ctx.lineWidth = 1;
+                ctx.globalAlpha = 0.3;
+                ctx.shadowBlur = 0;
+            }
+            
+            ctx.stroke();
+            ctx.shadowBlur = 0;
+            ctx.globalAlpha = 1;
+            ctx.setLineDash([]);
+        }
+
+        function drawParticle(x1, y1, x2, y2, progress, color) {
+            if (progress < 0 || progress > 1) return;
+            
+            const cp1x = x1 + (x2 - x1) * 0.5;
+            const cp2x = x2 - (x2 - x1) * 0.5;
+            
+            // Calculate point on bezier
+            // Standard cubic bezier formula: (1-t)³P0 + 3(1-t)²tP1 + 3(1-t)t²P2 + t³P3
+            const t = progress;
+            const t2 = t * t;
+            const t3 = t2 * t;
+            const mt = 1 - t;
+            const mt2 = mt * mt;
+            const mt3 = mt2 * mt;
+
+            const x = mt3*x1 + 3*mt2*t*cp1x + 3*mt*t2*cp2x + t3*x2;
+            const y = mt3*y1 + 3*mt2*t*y1 + 3*mt*t2*y2 + t3*y2; // control points Y are same as start/end Y usually
+
+            ctx.fillStyle = color;
+            ctx.beginPath();
+            ctx.arc(x, y, 3, 0, Math.PI * 2);
+            ctx.fill();
+        }
+
+        function animate() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            time += 0.008;
+
+            const totalHeight = (config.channels * config.boxHeight) + ((config.channels - 1) * config.gap);
+            const startY = (canvas.height - totalHeight) / 2;
+
+            // Labels
+            ctx.fillStyle = '#94a3b8';
+            ctx.font = '14px Arial';
+            ctx.textAlign = 'center';
+            ctx.fillText("INPUT CHANNELS", config.inputX, startY - 20);
+            ctx.fillText("OUTPUT FILTERS", config.outputX, startY - 20);
+
+            // Logic to determine active highlighting based on time
+            // We sweep through output channels one by one to show the process
+            const activeOutputIndex = Math.floor(time * 2) % config.channels;
+            const subProgress = (time * 2) % 1; // 0 to 1 for current active output
+
+            // Draw Input Nodes
+            for (let i = 0; i < config.channels; i++) {
+                const y = startY + i * (config.boxHeight + config.gap);
+                
+                // Group Coloring
+                let color = '#60a5fa'; // Blue default
+                if (mode === 'grouped') {
+                    // Top half Red, Bottom half Blue (simulating GPU 1 vs GPU 2)
+                    color = (i < config.channels/2) ? '#f87171' : '#60a5fa';
+                }
+
+                drawRect(config.inputX - config.boxWidth/2, y, config.boxWidth, config.boxHeight, color, `In${i+1}`);
+            }
+
+            // Draw Output Nodes
+            for (let j = 0; j < config.channels; j++) {
+                const outY = startY + j * (config.boxHeight + config.gap);
+                
+                let color = '#4ade80'; // Green default
+                if (mode === 'grouped') {
+                     // Top half Red-tinted Green, Bottom half Blue-tinted Green
+                     color = (j < config.channels/2) ? '#f87171' : '#60a5fa';
+                }
+
+                // Highlight active output
+                const isActive = (j === activeOutputIndex);
+                drawRect(config.outputX - config.boxWidth/2, outY, config.boxWidth, config.boxHeight, isActive ? '#fff' : color, `Out${j+1}`, isActive ? 1 : 0.6);
+            }
+
+            // Draw Connections and Particles
+            for (let outIdx = 0; outIdx < config.channels; outIdx++) {
+                const outY = startY + outIdx * (config.boxHeight + config.gap) + config.boxHeight/2;
+                const outX = config.outputX - config.boxWidth/2;
+
+                for (let inIdx = 0; inIdx < config.channels; inIdx++) {
+                    const inY = startY + inIdx * (config.boxHeight + config.gap) + config.boxHeight/2;
+                    const inX = config.inputX + config.boxWidth/2;
+
+                    // Determine if this connection exists
+                    let exists = true;
+                    if (mode === 'grouped') {
+                        const mid = config.channels / 2;
+                        // If input is top half and output is bottom half (or vice versa), connection is cut
+                        if ((inIdx < mid && outIdx >= mid) || (inIdx >= mid && outIdx < mid)) {
+                            exists = false;
+                        }
+                    }
+
+                    // Determine if this connection is currently "firing" in the animation sequence
+                    const isFiring = (outIdx === activeOutputIndex) && exists;
+                    
+                    let linkColor = '#475569';
+                    if (mode === 'grouped') {
+                         linkColor = (inIdx < config.channels/2) ? '#f87171' : '#60a5fa';
+                    }
+
+                    // Draw Line
+                    drawConnection(inX, inY, outX, outY, isFiring, linkColor, !exists);
+
+                    // Draw Particle if firing
+                    if (isFiring) {
+                        drawParticle(inX, inY, outX, outY, subProgress, '#fff');
+                    }
+                }
+            }
+            
+            // Draw Splitter Line for Grouped Mode
+            if (mode === 'grouped') {
+                ctx.strokeStyle = '#fff';
+                ctx.setLineDash([5, 5]);
+                ctx.lineWidth = 1;
+                ctx.globalAlpha = 0.5;
+                const midY = canvas.height / 2;
+                ctx.beginPath();
+                ctx.moveTo(50, midY);
+                ctx.lineTo(850, midY);
+                ctx.stroke();
+                
+                ctx.fillStyle = '#fff';
+                ctx.font = '12px Arial';
+                ctx.fillText("GPU / GROUP 1", 100, midY - 10);
+                ctx.fillText("GPU / GROUP 2", 100, midY + 20);
+                ctx.setLineDash([]);
+            }
+
+            requestAnimationFrame(animate);
+        }
+
+        // Start
+        animate();
+
+    </script>
+</body>
+</html>

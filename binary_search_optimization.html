@@ -1,0 +1,492 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Binary Search Optimization Visualizer</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700&display=swap');
+        
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f3f4f6;
+        }
+
+        /* smooth transitions for array elements */
+        .array-item {
+            transition: all 0.3s ease;
+        }
+
+        .log-entry {
+            animation: fadeIn 0.3s ease-in;
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(-5px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        /* Custom Scrollbar */
+        .custom-scroll::-webkit-scrollbar {
+            width: 8px;
+        }
+        .custom-scroll::-webkit-scrollbar-track {
+            background: #f1f1f1;
+        }
+        .custom-scroll::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 4px;
+        }
+        .custom-scroll::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+    </style>
+</head>
+<body class="h-screen flex flex-col overflow-hidden text-slate-800">
+
+    <!-- Header -->
+    <header class="bg-white border-b border-slate-200 p-4 shadow-sm z-10">
+        <div class="max-w-7xl mx-auto flex flex-col md:flex-row items-center justify-between gap-4">
+            <div class="flex items-center gap-3">
+                <div class="bg-indigo-600 text-white p-2 rounded-lg">
+                    <i class="fa-solid fa-chart-line text-xl"></i>
+                </div>
+                <div>
+                    <h1 class="text-xl font-bold text-slate-800">Binary Search: Optimization</h1>
+                    <p class="text-xs text-slate-500">Find Smallest Value > Threshold</p>
+                </div>
+            </div>
+
+            <!-- Controls -->
+            <div class="flex flex-wrap items-center gap-4 bg-slate-50 p-2 rounded-xl border border-slate-200">
+                
+                <div class="flex flex-col">
+                    <label class="text-xs text-slate-500 font-semibold uppercase">Array Size</label>
+                    <input type="range" id="sizeInput" min="5" max="50" value="20" class="w-32 accent-indigo-600">
+                </div>
+
+                <div class="flex flex-col">
+                    <label class="text-xs text-slate-500 font-semibold uppercase">Speed (ms)</label>
+                    <input type="range" id="speedInput" min="50" max="2000" value="800" class="w-32 accent-indigo-600" style="direction: rtl">
+                </div>
+
+                <div class="h-8 w-px bg-slate-300 mx-2"></div>
+
+                <div class="flex items-end gap-2">
+                    <div class="flex flex-col">
+                        <label class="text-xs text-slate-500 font-semibold uppercase">Threshold (X)</label>
+                        <input type="number" id="targetInput" class="w-24 px-2 py-1 text-sm border border-slate-300 rounded focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500" placeholder="e.g. 10">
+                    </div>
+                    <button id="searchBtn" class="bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-1.5 rounded text-sm font-medium transition-colors shadow-sm disabled:opacity-50 disabled:cursor-not-allowed">
+                        Find Min > X
+                    </button>
+                    <button id="resetBtn" class="bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 px-4 py-1.5 rounded text-sm font-medium transition-colors shadow-sm">
+                        New Array
+                    </button>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="flex-1 flex overflow-hidden">
+        
+        <!-- Left: Visualization -->
+        <section class="flex-1 flex flex-col p-6 overflow-y-auto relative">
+            
+            <!-- Stats Bar -->
+            <div class="flex justify-center flex-wrap gap-4 mb-8">
+                <div class="bg-white p-3 rounded-lg shadow-sm border border-slate-200 flex items-center gap-3 min-w-[100px]">
+                    <div class="w-8 h-8 rounded-full bg-blue-100 text-blue-600 flex items-center justify-center font-bold text-xs">L</div>
+                    <div>
+                        <div class="text-xs text-slate-500 font-semibold">Low</div>
+                        <div id="lowStat" class="font-mono font-bold text-lg">-</div>
+                    </div>
+                </div>
+                <div class="bg-white p-3 rounded-lg shadow-sm border border-slate-200 flex items-center gap-3 min-w-[100px]">
+                    <div class="w-8 h-8 rounded-full bg-amber-100 text-amber-600 flex items-center justify-center font-bold text-xs">M</div>
+                    <div>
+                        <div class="text-xs text-slate-500 font-semibold">Mid</div>
+                        <div id="midStat" class="font-mono font-bold text-lg">-</div>
+                    </div>
+                </div>
+                <div class="bg-white p-3 rounded-lg shadow-sm border border-slate-200 flex items-center gap-3 min-w-[100px]">
+                    <div class="w-8 h-8 rounded-full bg-purple-100 text-purple-600 flex items-center justify-center font-bold text-xs">H</div>
+                    <div>
+                        <div class="text-xs text-slate-500 font-semibold">High</div>
+                        <div id="highStat" class="font-mono font-bold text-lg">-</div>
+                    </div>
+                </div>
+                <!-- New Stat: Best Candidate -->
+                <div class="bg-white p-3 rounded-lg shadow-sm border-2 border-pink-100 flex items-center gap-3 min-w-[140px]">
+                    <div class="w-8 h-8 rounded-full bg-pink-100 text-pink-600 flex items-center justify-center font-bold text-xs">★</div>
+                    <div>
+                        <div class="text-xs text-slate-500 font-semibold">Best Candidate</div>
+                        <div id="bestStat" class="font-mono font-bold text-lg text-pink-600">-</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Visualization Area -->
+            <div class="flex-1 flex items-center justify-center min-h-[300px]">
+                <div id="arrayContainer" class="flex flex-wrap justify-center items-end gap-2 max-w-5xl mx-auto p-4 transition-all">
+                    <!-- Array items injected here -->
+                </div>
+            </div>
+
+            <!-- Legend -->
+            <div class="flex justify-center flex-wrap gap-6 mt-auto pt-6 text-sm text-slate-600">
+                <div class="flex items-center gap-2"><span class="w-3 h-3 rounded bg-blue-100 border border-blue-400"></span> Search Range</div>
+                <div class="flex items-center gap-2"><span class="w-3 h-3 rounded bg-amber-400 border border-amber-600"></span> Checking (Mid)</div>
+                <div class="flex items-center gap-2"><span class="w-3 h-3 rounded bg-pink-400 border border-pink-600"></span> Saved Candidate</div>
+                <div class="flex items-center gap-2"><span class="w-3 h-3 rounded bg-green-500 border border-green-700"></span> Final Result</div>
+                <div class="flex items-center gap-2"><span class="w-3 h-3 rounded bg-slate-100 border border-slate-300"></span> Eliminated</div>
+            </div>
+        </section>
+
+        <!-- Right: Sidebar (Logs & Results) -->
+        <aside class="w-80 bg-white border-l border-slate-200 flex flex-col shadow-xl z-20">
+            <div class="p-4 border-b border-slate-200 bg-slate-50">
+                <h2 class="font-semibold text-slate-700 flex items-center gap-2">
+                    <i class="fa-solid fa-list-ul text-slate-400"></i> Logic Log
+                </h2>
+            </div>
+            
+            <div id="logContainer" class="flex-1 overflow-y-auto p-4 space-y-3 custom-scroll font-mono text-sm">
+                <div class="text-slate-400 italic text-center mt-10">Generate an array to begin...</div>
+            </div>
+
+            <div class="p-4 bg-slate-50 border-t border-slate-200">
+                <h3 class="text-xs font-bold text-slate-500 uppercase mb-3">Results</h3>
+                <div class="grid grid-cols-2 gap-2">
+                    <div class="bg-white p-2 rounded border border-slate-200">
+                        <div class="text-xs text-slate-400">Comparisons</div>
+                        <div id="comparisonsStat" class="text-lg font-bold text-slate-700">0</div>
+                    </div>
+                    <div class="bg-white p-2 rounded border border-slate-200">
+                        <div class="text-xs text-slate-400">Status</div>
+                        <div id="statusStat" class="text-lg font-bold text-slate-700">Idle</div>
+                    </div>
+                </div>
+            </div>
+        </aside>
+    </main>
+
+    <script>
+        // State
+        let array = [];
+        let isSearching = false;
+        let abortController = null;
+        
+        // DOM Elements
+        const arrayContainer = document.getElementById('arrayContainer');
+        const sizeInput = document.getElementById('sizeInput');
+        const speedInput = document.getElementById('speedInput');
+        const targetInput = document.getElementById('targetInput');
+        const searchBtn = document.getElementById('searchBtn');
+        const resetBtn = document.getElementById('resetBtn');
+        const logContainer = document.getElementById('logContainer');
+        
+        // Stats Elements
+        const lowStat = document.getElementById('lowStat');
+        const midStat = document.getElementById('midStat');
+        const highStat = document.getElementById('highStat');
+        const bestStat = document.getElementById('bestStat');
+        const comparisonsStat = document.getElementById('comparisonsStat');
+        const statusStat = document.getElementById('statusStat');
+
+        // Initialization
+        window.addEventListener('load', () => {
+            generateArray();
+        });
+
+        resetBtn.addEventListener('click', () => {
+            if (isSearching && abortController) {
+                abortController.abort();
+            }
+            generateArray();
+        });
+
+        sizeInput.addEventListener('input', () => {
+            if (!isSearching) generateArray();
+        });
+
+        searchBtn.addEventListener('click', () => {
+            if (isSearching) return;
+            // Allow 0 or negative numbers
+            const target = parseInt(targetInput.value);
+            if (isNaN(target)) {
+                logMessage("Please enter a valid threshold number.", "error");
+                targetInput.focus();
+                return;
+            }
+            startOptimizationSearch(target);
+        });
+
+        // Generate Sorted Array
+        function generateArray() {
+            const size = parseInt(sizeInput.value);
+            array = [];
+            
+            // Generate random numbers
+            for (let i = 0; i < size; i++) {
+                array.push(Math.floor(Math.random() * 100) + 1);
+            }
+            
+            // Sort array
+            array.sort((a, b) => a - b);
+            
+            // Uniqueness help
+            array = [...new Set(array)];
+            while(array.length < size) {
+                 array.push(array[array.length-1] + Math.floor(Math.random() * 5) + 1);
+            }
+            array.sort((a, b) => a - b);
+
+            renderArray();
+            resetStats();
+            logContainer.innerHTML = `<div class="text-slate-500 italic mb-2">New sorted array generated (Size: ${array.length})</div>`;
+            statusStat.textContent = "Ready";
+            statusStat.className = "text-lg font-bold text-slate-700";
+            
+            // Set a random smart default for the threshold
+            const randomVal = array[Math.floor(array.length/3)];
+            targetInput.value = Math.max(0, randomVal - 5);
+            
+            toggleInputs(true);
+        }
+
+        // Render the UI
+        function renderArray(activeLow = -1, activeHigh = -1, activeMid = -1, foundIndex = -1, bestCandidateIndex = -1) {
+            arrayContainer.innerHTML = '';
+            
+            const maxVal = Math.max(...array);
+
+            array.forEach((num, index) => {
+                const el = document.createElement('div');
+                el.className = 'array-item flex flex-col items-center justify-end relative group';
+                el.style.width = '40px';
+                el.style.height = '160px'; // Fixed container height
+
+                // Visual Representation (Bar)
+                const barHeight = Math.max(20, (num / maxVal) * 100); // percentage height
+                const bar = document.createElement('div');
+                bar.className = 'w-full rounded-t-md border-x border-t transition-all duration-300 flex items-center justify-center shadow-sm';
+                bar.style.height = `${barHeight}%`;
+                
+                // Styling Logic based on state
+                let bgClass = 'bg-white';
+                let borderClass = 'border-slate-300';
+                let textClass = 'text-slate-600';
+                let label = '';
+                let zIndex = 'z-0';
+
+                // 1. Base State: Active Range
+                if (activeLow !== -1 && index >= activeLow && index <= activeHigh) {
+                    bgClass = 'bg-blue-50';
+                    borderClass = 'border-blue-300';
+                    textClass = 'text-blue-700 font-semibold';
+                    zIndex = 'z-10';
+                } else if (activeLow !== -1) {
+                    // Eliminated
+                    bgClass = 'bg-slate-100 opacity-40';
+                    borderClass = 'border-slate-200';
+                    textClass = 'text-slate-300';
+                }
+
+                // 2. Is Best Candidate (Persistent)
+                if (index === bestCandidateIndex) {
+                    bgClass = 'bg-pink-100';
+                    borderClass = 'border-pink-400';
+                    textClass = 'text-pink-700 font-bold';
+                    label = '<span class="absolute -top-6 text-xs font-bold text-pink-600 animate-pulse">Best</span>';
+                    zIndex = 'z-15';
+                }
+
+                // 3. Is Midpoint (Checking Now)
+                if (index === activeMid) {
+                    bgClass = 'bg-amber-300';
+                    borderClass = 'border-amber-500';
+                    textClass = 'text-amber-900 font-bold';
+                    label = '<span class="absolute -top-8 text-xs font-bold text-amber-600 animate-bounce">Check</span>';
+                    zIndex = 'z-20';
+                    bar.style.transform = 'scale(1.1)';
+                }
+
+                // 4. Is Final Found
+                if (index === foundIndex) {
+                    bgClass = 'bg-green-500';
+                    borderClass = 'border-green-700';
+                    textClass = 'text-white font-bold';
+                    label = '<span class="absolute -top-8 text-xs font-bold text-green-600 bg-green-100 px-2 py-1 rounded shadow">Result</span>';
+                    zIndex = 'z-30';
+                    bar.style.transform = 'scale(1.15)';
+                }
+
+                bar.className += ` ${bgClass} ${borderClass}`;
+                
+                // Number Value
+                bar.innerHTML = `<span class="${textClass} text-sm">${num}</span>`;
+
+                // Index Label
+                const idxLabel = document.createElement('div');
+                idxLabel.className = 'mt-2 text-[10px] text-slate-400 font-mono';
+                idxLabel.innerText = index;
+
+                el.innerHTML = label;
+                el.appendChild(bar);
+                el.appendChild(idxLabel);
+                arrayContainer.appendChild(el);
+            });
+        }
+
+        // Optimization Search: Find Min Value > Threshold
+        async function startOptimizationSearch(threshold) {
+            isSearching = true;
+            abortController = new AbortController();
+            const signal = abortController.signal;
+            toggleInputs(false);
+            
+            logContainer.innerHTML = '';
+            logMessage(`Finding smallest number > ${threshold}`, "info");
+            statusStat.textContent = "Searching";
+            statusStat.className = "text-lg font-bold text-blue-600";
+
+            let low = 0;
+            let high = array.length - 1;
+            let steps = 0;
+            let bestIndex = -1;
+
+            updateStats(low, high, null, steps, null);
+
+            try {
+                while (low <= high) {
+                    if (signal.aborted) throw new Error("Aborted");
+
+                    steps++;
+                    comparisonsStat.textContent = steps;
+
+                    // 1. Calculate Mid
+                    const mid = Math.floor((low + high) / 2);
+                    const midVal = array[mid];
+                    
+                    updateStats(low, high, mid, steps, bestIndex !== -1 ? array[bestIndex] : null);
+                    
+                    // Render checking state
+                    renderArray(low, high, mid, -1, bestIndex);
+                    
+                    logMessage(`Step ${steps}: Checking index ${mid} (${midVal})...`);
+                    await sleep(getSpeed());
+
+                    if (signal.aborted) throw new Error("Aborted");
+
+                    // 2. Compare & Decide
+                    if (midVal > threshold) {
+                        // This IS a valid candidate (greater than threshold)
+                        // It might be the answer, or there might be a smaller one to the left.
+                        // Save it and go Left.
+                        bestIndex = mid;
+                        logMessage(`✓ ${midVal} > ${threshold}. It's a candidate! Saving and looking left for smaller valid values.`, "success");
+                        high = mid - 1;
+                    } else {
+                        // midVal <= threshold. Too small.
+                        // We need larger numbers. Go Right.
+                        logMessage(`✕ ${midVal} is not > ${threshold}. Too small. Eliminating left half.`, "warning");
+                        low = mid + 1;
+                    }
+
+                    // Render update before next loop
+                    renderArray(low, high, -1, -1, bestIndex);
+                    updateStats(low, high, null, steps, bestIndex !== -1 ? array[bestIndex] : null);
+                    
+                    await sleep(getSpeed());
+                }
+
+                // Loop Finished
+                if (bestIndex !== -1) {
+                    // FOUND
+                    renderArray(-1, -1, -1, bestIndex, bestIndex); 
+                    statusStat.textContent = "Found!";
+                    statusStat.className = "text-lg font-bold text-green-600";
+                    logMessage(`Optimization complete. Smallest value > ${threshold} is ${array[bestIndex]} (Index ${bestIndex}).`, "success");
+                } else {
+                    // NOT FOUND
+                    renderArray(-1, -1, -1);
+                    statusStat.textContent = "None Found";
+                    statusStat.className = "text-lg font-bold text-red-600";
+                    logMessage(`No value greater than ${threshold} exists in this array.`, "error");
+                }
+
+            } catch (e) {
+                if (e.message === "Aborted") {
+                    logMessage("Search reset.", "info");
+                } else {
+                    console.error(e);
+                }
+            } finally {
+                isSearching = false;
+                toggleInputs(true);
+            }
+        }
+
+        // Helpers
+        function sleep(ms) {
+            return new Promise(resolve => setTimeout(resolve, ms));
+        }
+
+        function getSpeed() {
+            const val = parseInt(speedInput.value);
+            return 2050 - val; 
+        }
+
+        function logMessage(msg, type = "normal") {
+            const entry = document.createElement('div');
+            entry.className = "log-entry p-2 rounded text-xs border-l-4 mb-2";
+            
+            if (type === "info") {
+                entry.className += " border-blue-400 bg-blue-50 text-blue-700";
+                entry.innerHTML = `<i class="fa-solid fa-circle-info mr-2"></i>${msg}`;
+            } else if (type === "success") {
+                entry.className += " border-pink-500 bg-pink-50 text-pink-800 font-bold";
+                entry.innerHTML = `<i class="fa-solid fa-star mr-2"></i>${msg}`;
+            } else if (type === "warning") {
+                entry.className += " border-amber-400 bg-amber-50 text-amber-800";
+                entry.innerHTML = `<i class="fa-solid fa-filter mr-2"></i>${msg}`;
+            } else if (type === "error") {
+                entry.className += " border-red-400 bg-red-50 text-red-700";
+                entry.innerHTML = `<i class="fa-solid fa-xmark mr-2"></i>${msg}`;
+            } else {
+                entry.className += " border-slate-300 bg-white text-slate-600";
+                entry.innerText = msg;
+            }
+
+            logContainer.insertBefore(entry, logContainer.firstChild);
+        }
+
+        function updateStats(low, high, mid, steps, bestVal) {
+            lowStat.innerText = low !== null && low <= array.length ? low : '-';
+            highStat.innerText = high !== null && high >= -1 ? high : '-';
+            midStat.innerText = mid !== null ? mid : '-';
+            comparisonsStat.innerText = steps;
+            bestStat.innerText = bestVal !== null && bestVal !== undefined ? bestVal : 'None';
+        }
+
+        function resetStats() {
+            lowStat.innerText = '-';
+            midStat.innerText = '-';
+            highStat.innerText = '-';
+            bestStat.innerText = '-';
+            comparisonsStat.innerText = '0';
+        }
+
+        function toggleInputs(enabled) {
+            searchBtn.disabled = !enabled;
+            resetBtn.disabled = !enabled;
+            sizeInput.disabled = !enabled;
+        }
+
+    </script>
+</body>
+</html>

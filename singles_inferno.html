@@ -1,0 +1,673 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Single's Inferno Season 5 - Cast Cheat Sheet</title>
+    <style>
+        :root {
+            --inferno-red: #ff4500;
+            --inferno-orange: #ff8c00;
+            --inferno-dark: #1a0500;
+            --card-bg: #fff;
+            --text-main: #333;
+            --text-light: #666;
+            --female-color: #ff6b6b;
+            --male-color: #4ecdc4;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+            background: linear-gradient(135deg, var(--inferno-dark), #4a1200);
+            color: white;
+            margin: 0;
+            padding: 40px 20px;
+            min-height: 100vh;
+        }
+
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+
+        header {
+            text-align: center;
+            margin-bottom: 50px;
+            border-bottom: 2px solid var(--inferno-red);
+            padding-bottom: 30px;
+        }
+
+        h1 {
+            font-size: 3.5rem;
+            margin: 0;
+            background: linear-gradient(to right, var(--inferno-orange), var(--inferno-red));
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            text-transform: uppercase;
+            letter-spacing: 2px;
+            font-weight: 900;
+        }
+
+        .subtitle {
+            font-size: 1.2rem;
+            color: #ffccbc;
+            margin-top: 10px;
+            font-weight: 300;
+        }
+
+        .grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+            gap: 30px;
+        }
+
+        .section-header {
+            grid-column: 1 / -1;
+            font-size: 2rem;
+            font-weight: bold;
+            margin: 40px 0 20px;
+            padding-left: 15px;
+            border-left: 5px solid var(--inferno-orange);
+            color: white;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.5);
+        }
+
+        .card {
+            background: var(--card-bg);
+            border-radius: 20px;
+            overflow: hidden;
+            box-shadow: 0 10px 20px rgba(0,0,0,0.4);
+            transition: transform 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+            position: relative;
+            color: var(--text-main);
+            display: flex;
+            flex-direction: column;
+        }
+
+        .card:hover {
+            transform: translateY(-8px);
+            z-index: 10;
+        }
+
+        .card-header {
+            height: 100px;
+            background: #eee;
+            position: relative;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        /* Gender Styling */
+        .card.female .card-header { 
+            background: linear-gradient(45deg, #ffdde1, #ee9ca7);
+            border-bottom: 4px solid var(--female-color);
+        }
+        .card.male .card-header { 
+            background: linear-gradient(45deg, #e0eafc, #cfdef3);
+            border-bottom: 4px solid var(--male-color);
+        }
+
+        .avatar-circle {
+            width: 90px;
+            height: 90px;
+            border-radius: 50%;
+            background-color: #fff;
+            position: absolute;
+            bottom: -45px;
+            left: 20px;
+            border: 4px solid white;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            overflow: hidden;
+            z-index: 2;
+        }
+        
+        .avatar-circle img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            display: block;
+        }
+        
+        .initials-fallback {
+            width: 100%;
+            height: 100%;
+            display: none; /* Hidden by default, shown via JS if img fails */
+            align-items: center;
+            justify-content: center;
+            font-size: 2rem;
+            font-weight: bold;
+            color: #555;
+            background-color: #f0f0f0;
+        }
+
+        .card-body {
+            padding: 55px 20px 20px;
+            flex-grow: 1;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .name-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 5px;
+        }
+
+        .name {
+            font-size: 1.4rem;
+            font-weight: 800;
+            color: #222;
+        }
+
+        .age-job {
+            font-size: 0.9rem;
+            color: var(--text-light);
+            font-weight: 600;
+            margin-bottom: 15px;
+            padding-bottom: 10px;
+            border-bottom: 1px solid #eee;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        .details {
+            font-size: 0.9rem;
+            line-height: 1.5;
+            margin-bottom: 15px;
+            flex-grow: 1;
+        }
+
+        .detail-item {
+            margin-bottom: 6px;
+        }
+
+        .label {
+            font-weight: bold;
+            color: var(--inferno-red);
+            margin-right: 5px;
+        }
+
+        .tag-container {
+            margin-top: auto;
+            margin-bottom: 15px;
+        }
+
+        .tag {
+            display: inline-block;
+            padding: 4px 10px;
+            border-radius: 12px;
+            font-size: 0.75rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            background: #f0f0f0;
+            color: #555;
+        }
+
+        .tag.popular { background: #ffd700; color: #5c4d00; }
+        .tag.athlete { background: #e0f7fa; color: #006064; }
+        .tag.newcomer { background: #e8f5e9; color: #1b5e20; }
+        .tag.miss-korea { background: #fce4ec; color: #880e4f; }
+
+        .btn-instagram {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            width: 100%;
+            padding: 10px;
+            background: linear-gradient(45deg, #405de6, #5851db, #833ab4, #c13584, #e1306c, #fd1d1d);
+            color: white;
+            text-decoration: none;
+            border-radius: 8px;
+            font-weight: bold;
+            font-size: 0.9rem;
+            transition: opacity 0.2s;
+            box-sizing: border-box;
+        }
+
+        .btn-instagram:hover {
+            opacity: 0.9;
+        }
+        
+        .btn-instagram.disabled {
+            background: #ddd;
+            color: #888;
+            cursor: not-allowed;
+            pointer-events: none;
+        }
+
+        @media (max-width: 600px) {
+            h1 { font-size: 2.2rem; }
+            .grid { grid-template-columns: 1fr; }
+            .card-header { height: 80px; }
+            .avatar-circle { width: 70px; height: 70px; bottom: -35px; }
+            .card-body { padding-top: 45px; }
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <header>
+        <h1>Single's Inferno 5</h1>
+        <div class="subtitle">Unofficial Cast Cheat Sheet • Season 5</div>
+    </header>
+
+    <!-- WOMEN SECTION -->
+    <div class="section-header">The Women</div>
+    <div class="grid">
+
+        <!-- Kim Go-eun -->
+        <div class="card female">
+            <div class="card-header">
+                <div class="avatar-circle">
+                    <img src="https://img.hankyung.com/photo/202209/BF.31295325.1.jpg" 
+                         onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';" 
+                         alt="Kim Go-eun">
+                    <div class="initials-fallback">KG</div>
+                </div>
+            </div>
+            <div class="card-body">
+                <div class="name-row">
+                    <div class="name">Kim Go-eun</div>
+                </div>
+                <div class="age-job">Age: 26 • Model</div>
+                <div class="details">
+                    <div class="detail-item"><span class="label">Vibe:</span> Cat-like visual, warm heart</div>
+                    <div class="detail-item"><span class="label">Fact:</span> Miss Korea 2022 Winner. Daughter of soccer star Kim Hyun-soo.</div>
+                </div>
+                <div class="tag-container">
+                    <span class="tag miss-korea">Miss Korea</span>
+                    <span class="tag popular">Popular</span>
+                </div>
+                <a href="https://instagram.com/goxnniee" target="_blank" class="btn-instagram">📸 @goxnniee</a>
+            </div>
+        </div>
+
+        <!-- Park Hee-sun -->
+        <div class="card female">
+            <div class="card-header">
+                <div class="avatar-circle">
+                    <img src="https://image.xportsnews.com/contents/images/upload/article/2024/1010/1728543881477759.jpg" 
+                         onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';" 
+                         alt="Park Hee-sun">
+                    <div class="initials-fallback">PH</div>
+                </div>
+            </div>
+            <div class="card-body">
+                <div class="name-row">
+                    <div class="name">Park Hee-sun</div>
+                </div>
+                <div class="age-job">Age: 22 • Student (CMU)</div>
+                <div class="details">
+                    <div class="detail-item"><span class="label">Vibe:</span> Confident & Bubbly</div>
+                    <div class="detail-item"><span class="label">Fact:</span> Majors in Info Systems. Former Cheerleader.</div>
+                </div>
+                <div class="tag-container">
+                    <span class="tag miss-korea">Miss Korea '24 (2nd)</span>
+                    <span class="tag">Youngest</span>
+                </div>
+                <a href="https://instagram.com/heesunrose" target="_blank" class="btn-instagram">📸 @heesunrose</a>
+            </div>
+        </div>
+
+        <!-- Ham Ye-jin -->
+        <div class="card female">
+            <div class="card-header">
+                <div class="avatar-circle">
+                    <img src="https://img.hankyung.com/photo/202501/BF.36660167.1.jpg" 
+                         onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';" 
+                         alt="Ham Ye-jin">
+                    <div class="initials-fallback">HY</div>
+                </div>
+            </div>
+            <div class="card-body">
+                <div class="name-row">
+                    <div class="name">Ham Ye-jin</div>
+                </div>
+                <div class="age-job">Age: 30 • Announcer</div>
+                <div class="details">
+                    <div class="detail-item"><span class="label">Vibe:</span> Honest & Quirky</div>
+                    <div class="detail-item"><span class="label">Fact:</span> E-sports (LCK) host background.</div>
+                </div>
+                <div class="tag-container">
+                    <span class="tag">MC</span>
+                </div>
+                <a href="https://instagram.com/x_jinii__" target="_blank" class="btn-instagram">📸 @x_jinii__</a>
+            </div>
+        </div>
+
+        <!-- Kim Min-ji -->
+        <div class="card female">
+            <div class="card-header">
+                <div class="avatar-circle">
+                    <img src="https://pbs.twimg.com/media/GgKzGgtaEAAdH_1.jpg" 
+                         onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';" 
+                         alt="Kim Min-ji">
+                    <div class="initials-fallback">KM</div>
+                </div>
+            </div>
+            <div class="card-body">
+                <div class="name-row">
+                    <div class="name">Kim Min-ji</div>
+                </div>
+                <div class="age-job">Age: 30 • Track Athlete</div>
+                <div class="details">
+                    <div class="detail-item"><span class="label">Vibe:</span> "Goddess of Track"</div>
+                    <div class="detail-item"><span class="label">Fact:</span> 400m hurdler. Looks cold, acts bubbly.</div>
+                </div>
+                <div class="tag-container">
+                    <span class="tag athlete">Athlete</span>
+                    <span class="tag popular">Famous</span>
+                </div>
+                <a href="https://instagram.com/arb0r_day" target="_blank" class="btn-instagram">📸 @arb0r_day</a>
+            </div>
+        </div>
+
+        <!-- Lee Joo-young -->
+        <div class="card female">
+            <div class="card-header">
+                <div class="avatar-circle">
+                    <img src="https://img.insight.co.kr/static/2025/01/24/700/img_20250124151740_74w9427h.jpg" 
+                         onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';" 
+                         alt="Lee Joo-young">
+                    <div class="initials-fallback">LJ</div>
+                </div>
+            </div>
+            <div class="card-body">
+                <div class="name-row">
+                    <div class="name">Lee Joo-young</div>
+                </div>
+                <div class="age-job">Age: 26 • Craft Artist</div>
+                <div class="details">
+                    <div class="detail-item"><span class="label">Vibe:</span> "Goddess" nickname</div>
+                    <div class="detail-item"><span class="label">Fact:</span> Makes resin art & home decor.</div>
+                </div>
+                <div class="tag-container">
+                    <span class="tag">Artist</span>
+                </div>
+                <a href="https://instagram.com/2zzoo0" target="_blank" class="btn-instagram">📸 @2zzoo0</a>
+            </div>
+        </div>
+
+        <!-- Choi Mina Sue -->
+        <div class="card female">
+            <div class="card-header">
+                <div class="avatar-circle">
+                    <img src="https://newsimg.hankookilbo.com/cms/articlerelease/2022/11/30/c2b5c5e8-0b5c-4b1e-9c5c-5c5c5c5c5c5c.jpg" 
+                         onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';" 
+                         alt="Choi Mina Sue">
+                    <div class="initials-fallback">CM</div>
+                </div>
+            </div>
+            <div class="card-body">
+                <div class="name-row">
+                    <div class="name">Choi Mina Sue</div>
+                </div>
+                <div class="age-job">Age: 27 • Student (U of IL)</div>
+                <div class="details">
+                    <div class="detail-item"><span class="label">Vibe:</span> "Ball of Fire"</div>
+                    <div class="detail-item"><span class="label">Fact:</span> Miss Earth 2022 Winner. From Australia/US.</div>
+                </div>
+                <div class="tag-container">
+                    <span class="tag miss-korea">Pageant Queen</span>
+                    <span class="tag">Global</span>
+                </div>
+                <a href="https://instagram.com/minadori222" target="_blank" class="btn-instagram">📸 @minadori222</a>
+            </div>
+        </div>
+
+        <!-- Lee Ha-eun -->
+        <div class="card female">
+            <div class="card-header">
+                <div class="avatar-circle">
+                    <img src="https://img.koreaboo.com/2025/01/lee-ha-eun-cover-1.jpg" 
+                         onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';" 
+                         alt="Lee Ha-eun">
+                    <div class="initials-fallback">LH</div>
+                </div>
+            </div>
+            <div class="card-body">
+                <div class="name-row">
+                    <div class="name">Lee Ha-eun</div>
+                </div>
+                <div class="age-job">Age: 22 • Model</div>
+                <div class="details">
+                    <div class="detail-item"><span class="label">Vibe:</span> Clear skin & Pure</div>
+                    <div class="detail-item"><span class="label">Fact:</span> Former K-pop trainee/dancer. Joined mid-season.</div>
+                </div>
+                <div class="tag-container">
+                    <span class="tag newcomer">Game Changer</span>
+                </div>
+                <!-- Placeholder for IG if not confirmed -->
+                <a href="#" class="btn-instagram disabled">📸 IG Not Verified</a>
+            </div>
+        </div>
+    </div>
+
+    <!-- MEN SECTION -->
+    <div class="section-header">The Men</div>
+    <div class="grid">
+
+        <!-- Kim Jae-jin -->
+        <div class="card male">
+            <div class="card-header">
+                <div class="avatar-circle">
+                    <img src="https://img.hankyung.com/photo/202501/01.35334642.1.jpg" 
+                         onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';" 
+                         alt="Kim Jae-jin">
+                    <div class="initials-fallback">KJ</div>
+                </div>
+            </div>
+            <div class="card-body">
+                <div class="name-row">
+                    <div class="name">Kim Jae-jin</div>
+                </div>
+                <div class="age-job">Age: 28 • Dancer</div>
+                <div class="details">
+                    <div class="detail-item"><span class="label">Vibe:</span> Cold look, surprising charm</div>
+                    <div class="detail-item"><span class="label">Fact:</span> Contemporary dancer. "Stage Fighter" alum.</div>
+                </div>
+                <div class="tag-container">
+                    <span class="tag athlete">Performer</span>
+                </div>
+                <a href="https://instagram.com/jae________jin" target="_blank" class="btn-instagram">📸 @jae________jin</a>
+            </div>
+        </div>
+
+        <!-- Lee Sung-hun (Samuel) -->
+        <div class="card male">
+            <div class="card-header">
+                <div class="avatar-circle">
+                    <img src="https://lh3.googleusercontent.com/pw/AP1GczO_placeholder_samuel" 
+                         onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';" 
+                         alt="Lee Sung-hun">
+                    <div class="initials-fallback">LS</div>
+                </div>
+            </div>
+            <div class="card-body">
+                <div class="name-row">
+                    <div class="name">Lee Sung-hun</div>
+                </div>
+                <div class="age-job">Age: 28 • Quant Trader</div>
+                <div class="details">
+                    <div class="detail-item"><span class="label">Vibe:</span> Smart & Sharp</div>
+                    <div class="detail-item"><span class="label">Fact:</span> Works in NYC. Ex-Google AI. UC Berkeley Grad.</div>
+                </div>
+                <div class="tag-container">
+                    <span class="tag popular">Brainy</span>
+                    <span class="tag">Global</span>
+                </div>
+                <a href="#" class="btn-instagram disabled">📸 @snhgnl (Inactive)</a>
+            </div>
+        </div>
+
+        <!-- Song Seung-il -->
+        <div class="card male">
+            <div class="card-header">
+                <div class="avatar-circle">
+                    <img src="https://image.xportsnews.com/contents/images/upload/article/2025/0122/1737525287612716.jpg" 
+                         onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';" 
+                         alt="Song Seung-il">
+                    <div class="initials-fallback">SS</div>
+                </div>
+            </div>
+            <div class="card-body">
+                <div class="name-row">
+                    <div class="name">Song Seung-il</div>
+                </div>
+                <div class="age-job">Age: 25 • Fashion Marketer</div>
+                <div class="details">
+                    <div class="detail-item"><span class="label">Vibe:</span> Competitive</div>
+                    <div class="detail-item"><span class="label">Fact:</span> Trains Jiu-jitsu. Hates losing. Mature for age.</div>
+                </div>
+                <div class="tag-container">
+                    <span class="tag">Marketing</span>
+                </div>
+                <a href="https://instagram.com/thdtmddlf" target="_blank" class="btn-instagram">📸 @thdtmddlf</a>
+            </div>
+        </div>
+
+        <!-- Woo Sung-min -->
+        <div class="card male">
+            <div class="card-header">
+                <div class="avatar-circle">
+                    <img src="https://broken-link-placeholder.com/woo.jpg" 
+                         onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';" 
+                         alt="Woo Sung-min">
+                    <div class="initials-fallback">WS</div>
+                </div>
+            </div>
+            <div class="card-body">
+                <div class="name-row">
+                    <div class="name">Woo Sung-min</div>
+                </div>
+                <div class="age-job">Age: 30 • Optician</div>
+                <div class="details">
+                    <div class="detail-item"><span class="label">Vibe:</span> "Little Prince"</div>
+                    <div class="detail-item"><span class="label">Fact:</span> Runs family business. Wants calm relationship.</div>
+                </div>
+                <div class="tag-container">
+                    <span class="tag">Business Owner</span>
+                </div>
+                <a href="https://instagram.com/tjd_min1230" target="_blank" class="btn-instagram">📸 @tjd_min1230</a>
+            </div>
+        </div>
+
+        <!-- Youn Hyun-jae -->
+        <div class="card male">
+            <div class="card-header">
+                <div class="avatar-circle">
+                    <img src="https://broken-link-placeholder.com/youn.jpg" 
+                         onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';" 
+                         alt="Youn Hyun-jae">
+                    <div class="initials-fallback">YH</div>
+                </div>
+            </div>
+            <div class="card-body">
+                <div class="name-row">
+                    <div class="name">Youn Hyun-jae</div>
+                </div>
+                <div class="age-job">Age: 26 • IT / UI Designer</div>
+                <div class="details">
+                    <div class="detail-item"><span class="label">Vibe:</span> Sporty</div>
+                    <div class="detail-item"><span class="label">Fact:</span> Kundo martial artist. Pageant runner-up.</div>
+                </div>
+                <div class="tag-container">
+                    <span class="tag">Tech</span>
+                </div>
+                <a href="https://instagram.com/presentuhee" target="_blank" class="btn-instagram">📸 @presentuhee</a>
+            </div>
+        </div>
+
+        <!-- Jo I-geon -->
+        <div class="card male">
+            <div class="card-header">
+                <div class="avatar-circle">
+                    <img src="https://search.pstatic.net/common/?src=http%3A%2F%2Fimgnews.naver.net%2Fimage%2F311%2F2025%2F01%2F10%2F0001680516_001_20250110180203061.jpg" 
+                         onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';" 
+                         alt="Jo I-geon">
+                    <div class="initials-fallback">JI</div>
+                </div>
+            </div>
+            <div class="card-body">
+                <div class="name-row">
+                    <div class="name">Jo I-geon</div>
+                </div>
+                <div class="age-job">Age: 34 • Actor</div>
+                <div class="details">
+                    <div class="detail-item"><span class="label">Vibe:</span> Mature & Confident</div>
+                    <div class="detail-item"><span class="label">Fact:</span> Oldest member. Acted in "The Trunk".</div>
+                </div>
+                <div class="tag-container">
+                    <span class="tag newcomer">Game Changer</span>
+                    <span class="tag popular">Actor</span>
+                </div>
+                <a href="https://instagram.com/igeon_jo" target="_blank" class="btn-instagram">📸 @igeon_jo</a>
+            </div>
+        </div>
+
+        <!-- Shin Hyeon-woo -->
+        <div class="card male">
+            <div class="card-header">
+                <div class="avatar-circle">
+                    <img src="https://img.hankyung.com/photo/202501/BF.36660166.1.jpg" 
+                         onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';" 
+                         alt="Shin Hyeon-woo">
+                    <div class="initials-fallback">SH</div>
+                </div>
+            </div>
+            <div class="card-body">
+                <div class="name-row">
+                    <div class="name">Shin Hyeon-woo</div>
+                </div>
+                <div class="age-job">Age: 28 • Handball Coach</div>
+                <div class="details">
+                    <div class="detail-item"><span class="label">Vibe:</span> Physical Aura</div>
+                    <div class="detail-item"><span class="label">Fact:</span> Formidable physical opponent.</div>
+                </div>
+                <div class="tag-container">
+                    <span class="tag athlete">Coach</span>
+                </div>
+                <a href="https://instagram.com/sh1nhyunwoo" target="_blank" class="btn-instagram">📸 @sh1nhyunwoo</a>
+            </div>
+        </div>
+
+        <!-- Lim Su-been -->
+        <div class="card male">
+            <div class="card-header">
+                <div class="avatar-circle">
+                    <img src="https://broken-link-placeholder.com/lim.jpg" 
+                         onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';" 
+                         alt="Lim Su-been">
+                    <div class="initials-fallback">LS</div>
+                </div>
+            </div>
+            <div class="card-body">
+                <div class="name-row">
+                    <div class="name">Lim Su-been</div>
+                </div>
+                <div class="age-job">Age: 24 • Model</div>
+                <div class="details">
+                    <div class="detail-item"><span class="label">Vibe:</span> Golden Retriever</div>
+                    <div class="detail-item"><span class="label">Fact:</span> Former baseball pitcher (retired due to injury).</div>
+                </div>
+                <div class="tag-container">
+                    <span class="tag newcomer">Newcomer</span>
+                </div>
+                <a href="#" class="btn-instagram disabled">📸 IG Not Found</a>
+            </div>
+        </div>
+    </div>
+
+    <footer style="text-align:center; margin-top:60px; color:rgba(255,255,255,0.5); font-size:0.8rem; border-top: 1px solid rgba(255,255,255,0.1); padding-top:20px;">
+        Single's Inferno Season 5 • Unofficial Cheat Sheet
+    </footer>
+</div>
+
+</body>
+</html>
