@@ -1,0 +1,968 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Interactive Git Visualizer • Multi-User</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500;600&family=Inter:wght@400;500;600&display=swap');
+        
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #0f172a;
+            color: #f8fafc;
+            overflow: hidden;
+        }
+
+        .font-mono {
+            font-family: 'Fira Code', monospace;
+        }
+
+        .scrollbar-thin::-webkit-scrollbar {
+            width: 6px;
+        }
+        .scrollbar-thin::-webkit-scrollbar-track {
+            background: #1e293b;
+        }
+        .scrollbar-thin::-webkit-scrollbar-thumb {
+            background: #475569;
+            border-radius: 3px;
+        }
+        
+        canvas {
+            cursor: grab;
+        }
+        canvas:active {
+            cursor: grabbing;
+        }
+
+        .user-card {
+            transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+        
+        .git-node {
+            transition: transform 0.1s ease;
+        }
+    </style>
+</head>
+<body class="h-screen w-screen flex flex-col">
+
+    <!-- Header -->
+    <header class="bg-slate-900 border-b border-slate-800 px-6 py-4 flex justify-between items-center z-10">
+        <div class="flex items-center gap-3">
+            <svg class="w-8 h-8 text-orange-500" fill="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+                <path fill-rule="evenodd" clip-rule="evenodd" d="M15.621 4.515a3 3 0 11-4.242 4.242l-1.545 1.546a5.002 5.002 0 011.66 4.793l2.84 2.84a3 3 0 11-1.414 1.414l-2.84-2.84a5.003 5.003 0 01-6.173-6.172l-2.58-2.58a3 3 0 111.414-1.414l2.58 2.58a5.003 5.003 0 014.512-1.66l1.546-1.545a3.001 3.001 0 014.242-4.242zm-2.828 2.828a1 1 0 101.414-1.414 1 1 0 00-1.414 1.414zm-8.486 8.486a1 1 0 10-1.414 1.414 1 1 0 001.414-1.414zm8.486 4.242a1 1 0 101.414-1.414 1 1 0 00-1.414 1.414z"/>
+            </svg>
+            <h1 class="text-xl font-semibold tracking-tight text-white">Git Visualizer</h1>
+            <span class="px-2 py-0.5 text-[10px] font-mono bg-orange-500/10 text-orange-400 rounded">v2 • Multi-User</span>
+        </div>
+        
+        <div class="flex items-center gap-4">
+            <div class="flex items-center gap-2 text-sm">
+                <div class="flex -space-x-1">
+                    <div class="w-6 h-6 rounded-full bg-blue-500 border-2 border-slate-900 flex items-center justify-center text-[9px] font-bold">YOU</div>
+                    <div class="w-6 h-6 rounded-full bg-pink-500 border-2 border-slate-900 flex items-center justify-center text-[9px] font-bold">A</div>
+                    <div class="w-6 h-6 rounded-full bg-sky-500 border-2 border-slate-900 flex items-center justify-center text-[9px] font-bold">B</div>
+                </div>
+                <span class="text-slate-400 text-xs">3 users collaborating</span>
+            </div>
+            
+            <button id="btn-undo" 
+                    class="flex items-center gap-2 px-4 py-2 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-lg text-sm font-medium transition disabled:opacity-40">
+                <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 10h10a8 8 0 018 8v2M3 10l6 6m-6-6l6-6" />
+                </svg>
+                <span>Undo</span>
+            </button>
+            
+            <button id="btn-reset" 
+                    class="flex items-center gap-2 px-3 py-2 bg-slate-800 hover:bg-red-900/30 border border-slate-700 hover:border-red-800 rounded-lg text-sm font-medium transition text-red-400">
+                Reset
+            </button>
+        </div>
+    </header>
+
+    <!-- Main Content -->
+    <div class="flex-1 flex overflow-hidden">
+        
+        <!-- Sidebar Controls -->
+        <aside class="w-80 bg-slate-900 border-r border-slate-800 flex flex-col z-10">
+            <div class="p-5 flex-1 overflow-y-auto scrollbar-thin space-y-6">
+                
+                <!-- Local Actions (You) -->
+                <div class="space-y-3">
+                    <div class="flex items-center justify-between">
+                        <h2 class="text-xs font-semibold text-slate-500 uppercase tracking-wider">You (Local)</h2>
+                        <div class="px-2 py-0.5 text-[10px] bg-blue-500/10 text-blue-400 rounded font-mono">HEAD</div>
+                    </div>
+                    
+                    <button id="btn-commit" class="w-full bg-blue-600 hover:bg-blue-500 text-white py-2.5 px-4 rounded-xl transition font-medium flex justify-between items-center shadow-sm shadow-blue-900/50 text-sm">
+                        <span>git commit</span>
+                        <span class="text-blue-300 text-xs font-mono">+1</span>
+                    </button>
+
+                    <div class="flex gap-2">
+                        <input type="text" id="branch-input" placeholder="new-branch-name" class="flex-1 bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-blue-500 text-slate-200">
+                        <button id="btn-checkout-b" class="bg-slate-700 hover:bg-slate-600 text-white py-2 px-4 rounded-xl transition text-sm font-medium whitespace-nowrap">
+                            checkout -b
+                        </button>
+                    </div>
+
+                    <div class="flex items-center gap-2">
+                        <select id="branch-select" class="flex-1 bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-blue-500 text-slate-200">
+                        </select>
+                        <button id="btn-checkout" class="bg-slate-700 hover:bg-slate-600 text-white py-2 px-4 rounded-xl transition text-sm font-medium">
+                            checkout
+                        </button>
+                    </div>
+
+                    <div class="flex items-center gap-2 pt-3 border-t border-slate-800/60">
+                        <select id="merge-select" class="flex-1 bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-purple-500 text-slate-200">
+                        </select>
+                        <button id="btn-merge" class="bg-purple-600 hover:bg-purple-500 text-white py-2 px-4 rounded-xl transition text-sm font-medium">
+                            merge
+                        </button>
+                    </div>
+                </div>
+
+                <hr class="border-slate-800">
+
+                <!-- Remote Actions -->
+                <div class="space-y-3">
+                    <h2 class="text-xs font-semibold text-slate-500 uppercase tracking-wider">Remote</h2>
+                    <div class="grid grid-cols-2 gap-2">
+                        <button id="btn-push" class="bg-emerald-600 hover:bg-emerald-500 text-white py-2.5 px-4 rounded-xl transition font-medium text-sm flex justify-center items-center gap-2">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"></path></svg>
+                            push
+                        </button>
+                        <button id="btn-pull" class="bg-emerald-600 hover:bg-emerald-500 text-white py-2.5 px-4 rounded-xl transition font-medium text-sm flex justify-center items-center gap-2">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path></svg>
+                            pull
+                        </button>
+                    </div>
+                </div>
+
+                <hr class="border-slate-800">
+
+                <!-- Team Simulation -->
+                <div class="space-y-3">
+                    <div class="flex items-center justify-between">
+                        <h2 class="text-xs font-semibold text-slate-500 uppercase tracking-wider">Team Activity</h2>
+                        <span class="text-[10px] px-1.5 py-px bg-indigo-500/10 text-indigo-400 rounded">LIVE</span>
+                    </div>
+                    
+                    <!-- Alice -->
+                    <div class="user-card bg-slate-800 border border-slate-700 rounded-2xl p-3">
+                        <div class="flex items-center justify-between mb-2">
+                            <div class="flex items-center gap-2">
+                                <div class="w-7 h-7 rounded-full bg-pink-500 flex items-center justify-center text-white text-xs font-bold ring-2 ring-pink-400/30">A</div>
+                                <div>
+                                    <div class="font-medium text-sm">Alice</div>
+                                    <div class="text-[10px] text-slate-500 font-mono" id="alice-current-branch">main</div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="grid grid-cols-4 gap-1.5">
+                            <button onclick="simulateTeamAction('alice', 'commit')" class="col-span-2 text-xs py-1.5 bg-pink-600 hover:bg-pink-500 rounded-xl transition font-medium">Commit</button>
+                            <button onclick="simulateTeamAction('alice', 'push')" class="text-xs py-1.5 bg-emerald-600 hover:bg-emerald-500 rounded-xl transition font-medium">Push</button>
+                            <button onclick="simulateTeamAction('alice', 'pull')" class="text-xs py-1.5 bg-emerald-600 hover:bg-emerald-500 rounded-xl transition font-medium">Pull</button>
+                            <button onclick="simulateTeamAction('alice', 'checkout-b')" class="col-span-2 text-xs py-1.5 bg-slate-700 hover:bg-slate-600 rounded-xl transition">New branch</button>
+                            <button onclick="simulateTeamAction('alice', 'merge')" class="col-span-2 text-xs py-1.5 bg-purple-600 hover:bg-purple-500 rounded-xl transition">Merge</button>
+                        </div>
+                    </div>
+
+                    <!-- Bob -->
+                    <div class="user-card bg-slate-800 border border-slate-700 rounded-2xl p-3">
+                        <div class="flex items-center justify-between mb-2">
+                            <div class="flex items-center gap-2">
+                                <div class="w-7 h-7 rounded-full bg-sky-500 flex items-center justify-center text-white text-xs font-bold ring-2 ring-sky-400/30">B</div>
+                                <div>
+                                    <div class="font-medium text-sm">Bob</div>
+                                    <div class="text-[10px] text-slate-500 font-mono" id="bob-current-branch">main</div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="grid grid-cols-4 gap-1.5">
+                            <button onclick="simulateTeamAction('bob', 'commit')" class="col-span-2 text-xs py-1.5 bg-sky-600 hover:bg-sky-500 rounded-xl transition font-medium">Commit</button>
+                            <button onclick="simulateTeamAction('bob', 'push')" class="text-xs py-1.5 bg-emerald-600 hover:bg-emerald-500 rounded-xl transition font-medium">Push</button>
+                            <button onclick="simulateTeamAction('bob', 'pull')" class="text-xs py-1.5 bg-emerald-600 hover:bg-emerald-500 rounded-xl transition font-medium">Pull</button>
+                            <button onclick="simulateTeamAction('bob', 'checkout-b')" class="col-span-2 text-xs py-1.5 bg-slate-700 hover:bg-slate-600 rounded-xl transition">New branch</button>
+                            <button onclick="simulateTeamAction('bob', 'merge')" class="col-span-2 text-xs py-1.5 bg-purple-600 hover:bg-purple-500 rounded-xl transition">Merge</button>
+                        </div>
+                    </div>
+
+                    <button onclick="simulateTeamAction('random')" 
+                            class="w-full flex items-center justify-center gap-2 py-2 text-xs font-medium bg-indigo-600 hover:bg-indigo-500 rounded-2xl transition">
+                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M14 5l7 7-7 7M5 12h14"/></svg>
+                        <span>Random team activity</span>
+                    </button>
+                </div>
+            </div>
+            
+            <!-- Terminal Output -->
+            <div class="h-56 bg-[#0d1117] border-t border-slate-800 p-3 overflow-y-auto scrollbar-thin" id="terminal-container">
+                <div class="font-mono text-xs text-slate-300 space-y-1" id="terminal">
+                    <!-- Logs go here -->
+                </div>
+            </div>
+        </aside>
+
+        <!-- Canvas Area -->
+        <main class="flex-1 relative bg-[#0f172a] shadow-inner" id="canvas-container">
+            <!-- Background Grid -->
+            <div class="absolute inset-0 opacity-[0.025] pointer-events-none" style="background-image: radial-gradient(#fff 1px, transparent 1px); background-size: 22px 22px;"></div>
+            
+            <canvas id="gitCanvas" class="absolute inset-0 w-full h-full"></canvas>
+            
+            <!-- Legend -->
+            <div class="absolute top-4 right-6 pointer-events-none">
+                <div class="bg-slate-800/90 backdrop-blur border border-slate-700 p-3 rounded-2xl text-xs space-y-2 shadow-xl">
+                    <div class="flex items-center gap-2"><span class="w-3 h-3 rounded-full bg-blue-500 inline-block"></span> <span class="text-slate-300">Your local branch</span></div>
+                    <div class="flex items-center gap-2"><span class="w-3 h-3 rounded-full bg-emerald-500 inline-block"></span> <span class="text-slate-300">Remote (origin)</span></div>
+                    <div class="flex items-center gap-2"><span class="w-3 h-3 bg-white inline-block rounded-full"></span> <span class="text-slate-300">HEAD • You are here</span></div>
+                    <div class="pt-1 border-t border-slate-700 text-[10px] text-slate-500">Drag canvas to pan • Team changes appear live</div>
+                </div>
+            </div>
+            
+            <div class="absolute bottom-4 left-6 text-xs text-slate-500 font-mono pointer-events-none">
+                Shared repository • All users see the same history
+            </div>
+        </main>
+    </div>
+
+    <script>
+        /**
+         * Enhanced GitEngine with Undo + Multi-user simulation support
+         */
+        class GitEngine {
+            constructor() {
+                this.commits = new Map();
+                this.branches = new Map();
+                this.remotes = new Map();
+                this.head = null;
+                this.lanes = [];
+                this.sequence = 0;
+                this.history = [];
+                this.onLog = null;
+                this.onStateChange = null;
+
+                this.init();
+            }
+
+            log(msg, type = "cmd") {
+                if (this.onLog) this.onLog(msg, type);
+            }
+
+            triggerChange() {
+                if (this.onStateChange) this.onStateChange();
+                this.updateUserIndicators();
+            }
+
+            updateUserIndicators() {
+                // Update Alice & Bob branch indicators (they follow main head for demo simplicity)
+                const current = this.head || 'main';
+                const aliceEl = document.getElementById('alice-current-branch');
+                const bobEl = document.getElementById('bob-current-branch');
+                if (aliceEl) aliceEl.textContent = current;
+                if (bobEl) bobEl.textContent = current;
+            }
+
+            generateId() {
+                return Math.random().toString(16).substring(2, 9);
+            }
+
+            getLane(branchName) {
+                if (!this.lanes.includes(branchName)) {
+                    this.lanes.push(branchName);
+                }
+                return this.lanes.indexOf(branchName);
+            }
+
+            // === UNDO SYSTEM ===
+            saveState() {
+                const snapshot = {
+                    commits: new Map(this.commits),
+                    branches: new Map(this.branches),
+                    remotes: new Map(this.remotes),
+                    head: this.head,
+                    sequence: this.sequence,
+                    lanes: [...this.lanes]
+                };
+                this.history.push(snapshot);
+                if (this.history.length > 18) this.history.shift();
+            }
+
+            undo() {
+                if (this.history.length === 0) {
+                    this.log("fatal: Nothing to undo.", "error");
+                    return;
+                }
+                const prev = this.history.pop();
+                this.commits = prev.commits;
+                this.branches = prev.branches;
+                this.remotes = prev.remotes;
+                this.head = prev.head;
+                this.sequence = prev.sequence;
+                this.lanes = prev.lanes;
+
+                this.log("> git undo  # (restored previous state)");
+                this.triggerChange();
+            }
+
+            init() {
+                const id = this.generateId();
+                const lane = this.getLane('main');
+                this.commits.set(id, {
+                    id, parents: [], message: "Initial commit",
+                    seq: this.sequence++, lane: lane
+                });
+                this.branches.set('main', id);
+                this.remotes.set('origin/main', id);
+                this.head = 'main';
+                
+                setTimeout(() => {
+                    this.log("> git init");
+                    this.log("> git commit -m 'Initial commit'");
+                    this.triggerChange();
+                }, 120);
+            }
+
+            commit(message = "Update") {
+                this.saveState();
+                if (!this.head || !this.branches.has(this.head)) {
+                    this.log("fatal: You are in detached HEAD state.", "error");
+                    return;
+                }
+                const parentId = this.branches.get(this.head);
+                const id = this.generateId();
+                const lane = this.getLane(this.head);
+                
+                this.commits.set(id, {
+                    id, parents: [parentId], message,
+                    seq: this.sequence++, lane: lane
+                });
+                this.branches.set(this.head, id);
+                this.log(`> git commit -m '${message}'`);
+                this.triggerChange();
+            }
+
+            checkout_b(branchName) {
+                this.saveState();
+                branchName = branchName.replace(/\s+/g, '-').trim();
+                if (!branchName) return;
+
+                if (this.branches.has(branchName)) {
+                    this.log(`fatal: A branch named '${branchName}' already exists.`, "error");
+                    return;
+                }
+                const currentCommit = this.branches.get(this.head);
+                this.branches.set(branchName, currentCommit);
+                this.head = branchName;
+                this.getLane(branchName);
+                
+                this.log(`> git checkout -b ${branchName}`);
+                this.triggerChange();
+            }
+
+            checkout(branchName) {
+                this.saveState();
+                if (this.branches.has(branchName)) {
+                    this.head = branchName;
+                    this.log(`> git checkout ${branchName}`);
+                    this.triggerChange();
+                    return;
+                }
+
+                const remoteRef = `origin/${branchName}`;
+                if (this.remotes.has(remoteRef)) {
+                    const commitId = this.remotes.get(remoteRef);
+                    this.branches.set(branchName, commitId);
+                    this.head = branchName;
+                    this.getLane(branchName);
+                    this.log(`> git checkout --track origin/${branchName}`);
+                    this.log(`Branch '${branchName}' set up to track remote branch '${branchName}' from 'origin'.`);
+                    this.triggerChange();
+                    return;
+                }
+
+                this.log(`error: pathspec '${branchName}' did not match any file(s) known to git`, "error");
+            }
+
+            merge(branchName) {
+                this.saveState();
+                if (!this.branches.has(branchName)) {
+                    this.log(`merge: ${branchName} - not something we can merge`, "error");
+                    return;
+                }
+
+                const currentCommitId = this.branches.get(this.head);
+                const targetCommitId = this.branches.get(branchName);
+
+                this.log(`> git merge ${branchName}`);
+
+                if (currentCommitId === targetCommitId) {
+                    this.log("Already up to date.");
+                    return;
+                }
+
+                if (this.isAncestor(targetCommitId, currentCommitId)) {
+                    this.log("Already up to date.");
+                    return;
+                }
+
+                if (this.isAncestor(currentCommitId, targetCommitId)) {
+                    this.branches.set(this.head, targetCommitId);
+                    this.log(`Fast-forwarded ${this.head} to ${targetCommitId.substring(0,7)}`);
+                } else {
+                    const id = this.generateId();
+                    this.commits.set(id, {
+                        id, parents: [currentCommitId, targetCommitId], message: `Merge branch '${branchName}'`,
+                        seq: this.sequence++, lane: this.getLane(this.head)
+                    });
+                    this.branches.set(this.head, id);
+                    this.log(`Merge made by the 'recursive' strategy.`);
+                }
+                this.triggerChange();
+            }
+
+            push() {
+                this.saveState();
+                const currentCommit = this.branches.get(this.head);
+                const remoteName = `origin/${this.head}`;
+                const currentRemoteCommit = this.remotes.get(remoteName);
+                
+                if (currentRemoteCommit && !this.isAncestor(currentRemoteCommit, currentCommit)) {
+                    this.log(`> git push origin ${this.head}`);
+                    this.log("! [rejected]        " + this.head + " -> " + this.head + " (non-fast-forward)", "error");
+                    this.log("error: failed to push some refs. Fetch and pull first.", "error");
+                    return;
+                }
+
+                this.remotes.set(remoteName, currentCommit);
+                this.log(`> git push origin ${this.head}`);
+                this.triggerChange();
+            }
+
+            pull() {
+                this.saveState();
+                const localCommitId = this.branches.get(this.head);
+                const remoteName = `origin/${this.head}`;
+                const remoteCommitId = this.remotes.get(remoteName);
+
+                this.log(`> git pull origin ${this.head}`);
+
+                if (!remoteCommitId) {
+                    this.log(`fatal: couldn't find remote ref ${this.head}`, "error");
+                    return;
+                }
+
+                if (localCommitId === remoteCommitId) {
+                    this.log("Already up to date.");
+                    return;
+                }
+
+                if (this.isAncestor(localCommitId, remoteCommitId)) {
+                    this.branches.set(this.head, remoteCommitId);
+                    this.log(`Fast-forwarded ${this.head} to ${remoteCommitId.substring(0,7)}`);
+                } else if (this.isAncestor(remoteCommitId, localCommitId)) {
+                    this.log(`Local is already ahead of remote.`);
+                } else {
+                    const id = this.generateId();
+                    this.commits.set(id, {
+                        id, parents: [localCommitId, remoteCommitId], message: `Merge branch '${remoteName}'`,
+                        seq: this.sequence++, lane: this.getLane(this.head)
+                    });
+                    this.branches.set(this.head, id);
+                    this.log(`Merge made by the 'recursive' strategy.`);
+                }
+                this.triggerChange();
+            }
+
+            colleaguePush(branchName, userLabel = "Colleague") {
+                this.saveState();
+                const branch = (branchName || 'main').replace(/\s+/g, '-').trim() || 'main';
+                const remoteName = `origin/${branch}`;
+                let remoteCommitId = this.remotes.get(remoteName);
+                
+                if (!remoteCommitId) {
+                    const baseRemote = this.remotes.get('origin/main') || this.branches.get(this.head);
+                    if (!baseRemote) return;
+                    remoteCommitId = baseRemote;
+                    this.log(`[${userLabel}] Created new remote branch ${remoteName}`, "remote");
+                }
+
+                const id = this.generateId();
+                const lane = this.getLane(branch);
+                
+                this.commits.set(id, {
+                    id, parents: [remoteCommitId], message: `${userLabel} update on ${branch}`,
+                    seq: this.sequence++, lane: lane 
+                });
+                this.remotes.set(remoteName, id);
+                this.log(`[${userLabel}] Pushed to ${remoteName}`, "remote");
+                this.triggerChange();
+            }
+
+            isAncestor(ancestorId, descendantId) {
+                if (ancestorId === descendantId) return true;
+                const commit = this.commits.get(descendantId);
+                if (!commit || !commit.parents) return false;
+                for (let pid of commit.parents) {
+                    if (this.isAncestor(ancestorId, pid)) return true;
+                }
+                return false;
+            }
+            
+            getLocalBranches() {
+                return Array.from(this.branches.keys());
+            }
+        }
+
+        /**
+         * GraphRenderer (unchanged core, minor polish)
+         */
+        class GraphRenderer {
+            constructor(canvasId, engine) {
+                this.canvas = document.getElementById(canvasId);
+                this.ctx = this.canvas.getContext('2d');
+                this.engine = engine;
+                this.nodes = new Map();
+                this.cameraX = 0;
+                this.cameraY = 0;
+                this.targetCameraX = 0;
+                this.X_SPACING = 118;
+                this.Y_SPACING = 78;
+                this.NODE_RADIUS = 15;
+                this.COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#06b6d4', '#ec4899'];
+
+                this.isDragging = false;
+                this.dragStartX = 0;
+                this.dragStartCameraX = 0;
+
+                this.resize();
+                window.addEventListener('resize', () => this.resize());
+                this.setupInteraction();
+
+                this.animate = this.animate.bind(this);
+                requestAnimationFrame(this.animate);
+            }
+
+            resize() {
+                const rect = this.canvas.parentElement.getBoundingClientRect();
+                const dpr = window.devicePixelRatio || 1;
+                this.canvas.width = rect.width * dpr;
+                this.canvas.height = rect.height * dpr;
+                this.ctx.scale(dpr, dpr);
+                this.cssWidth = rect.width;
+                this.cssHeight = rect.height;
+            }
+
+            setupInteraction() {
+                this.canvas.addEventListener('mousedown', (e) => {
+                    this.isDragging = true;
+                    this.dragStartX = e.clientX;
+                    this.dragStartCameraX = this.targetCameraX;
+                });
+                window.addEventListener('mouseup', () => this.isDragging = false);
+                window.addEventListener('mousemove', (e) => {
+                    if (this.isDragging) {
+                        const dx = e.clientX - this.dragStartX;
+                        this.targetCameraX = this.dragStartCameraX - dx;
+                    }
+                });
+                this.canvas.addEventListener('touchstart', (e) => {
+                    this.isDragging = true;
+                    this.dragStartX = e.touches[0].clientX;
+                    this.dragStartCameraX = this.targetCameraX;
+                });
+                window.addEventListener('touchend', () => this.isDragging = false);
+                window.addEventListener('touchmove', (e) => {
+                    if (this.isDragging) {
+                        const dx = e.touches[0].clientX - this.dragStartX;
+                        this.targetCameraX = this.dragStartCameraX - dx;
+                    }
+                });
+            }
+
+            updateLayout() {
+                let maxX = 0;
+                for (const [id, commit] of this.engine.commits.entries()) {
+                    let vNode = this.nodes.get(id);
+                    if (!vNode) {
+                        vNode = { 
+                            x: -60, y: this.cssHeight / 2,
+                            targetX: 0, targetY: 0, 
+                            scale: 0, targetScale: 1,
+                            color: this.COLORS[commit.lane % this.COLORS.length]
+                        };
+                        if (commit.parents.length > 0) {
+                            const pNode = this.nodes.get(commit.parents[0]);
+                            if (pNode) { vNode.x = pNode.x; vNode.y = pNode.y; }
+                        }
+                        this.nodes.set(id, vNode);
+                    }
+                    vNode.targetX = 95 + (commit.seq * this.X_SPACING);
+                    const yOffset = (commit.lane - (this.engine.lanes.length-1)/2) * this.Y_SPACING;
+                    vNode.targetY = (this.cssHeight / 2) + yOffset;
+                    if (vNode.targetX > maxX) maxX = vNode.targetX;
+                }
+
+                if (!this.isDragging) {
+                    const padding = 220;
+                    if (maxX - this.targetCameraX > this.cssWidth - padding) {
+                        this.targetCameraX = maxX - this.cssWidth + padding;
+                    }
+                    if (this.targetCameraX < 0) this.targetCameraX = 0;
+                }
+            }
+
+            lerp(start, end, amt) { return (1 - amt) * start + amt * end; }
+
+            drawBezier(x1, y1, x2, y2) {
+                this.ctx.beginPath();
+                this.ctx.moveTo(x1, y1);
+                const cp1X = x1 + (x2 - x1) / 2;
+                const cp1Y = y1;
+                const cp2X = x1 + (x2 - x1) / 2;
+                const cp2Y = y2;
+                this.ctx.bezierCurveTo(cp1X, cp1Y, cp2X, cp2Y, x2, y2);
+                this.ctx.stroke();
+            }
+
+            drawRoundRect(x, y, w, h, r) {
+                this.ctx.beginPath();
+                this.ctx.moveTo(x + r, y);
+                this.ctx.lineTo(x + w - r, y);
+                this.ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+                this.ctx.lineTo(x + w, y + h - r);
+                this.ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+                this.ctx.lineTo(x + r, y + h);
+                this.ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+                this.ctx.lineTo(x, y + r);
+                this.ctx.quadraticCurveTo(x, y, x + r, y);
+                this.ctx.closePath();
+            }
+
+            drawLabel(text, x, y, bg, fg, isHead = false) {
+                this.ctx.font = '11px "Inter", sans-serif';
+                const paddingX = 9;
+                const paddingY = 5;
+                const metrics = this.ctx.measureText(text);
+                const w = metrics.width + paddingX * 2;
+                const h = 22;
+
+                this.ctx.fillStyle = bg;
+                this.drawRoundRect(x, y - h/2, w, h, 5);
+                this.ctx.fill();
+
+                if (isHead) {
+                    this.ctx.lineWidth = 1.5;
+                    this.ctx.strokeStyle = '#ffffff';
+                    this.ctx.stroke();
+                }
+
+                this.ctx.fillStyle = fg;
+                this.ctx.textAlign = 'center';
+                this.ctx.textBaseline = 'middle';
+                this.ctx.fillText(text, x + w/2, y);
+                return w;
+            }
+
+            animate() {
+                this.updateLayout();
+                this.cameraX = this.lerp(this.cameraX, this.targetCameraX, 0.12);
+
+                this.ctx.clearRect(0, 0, this.cssWidth, this.cssHeight);
+                this.ctx.save();
+                this.ctx.translate(-this.cameraX, 0);
+
+                // Edges
+                this.ctx.lineWidth = 2.5;
+                this.ctx.strokeStyle = '#334155';
+                for (const [id, commit] of this.engine.commits.entries()) {
+                    const node = this.nodes.get(id);
+                    for (const pid of commit.parents) {
+                        const pNode = this.nodes.get(pid);
+                        if (pNode && node) {
+                            this.drawBezier(pNode.x, pNode.y, node.x, node.y);
+                        }
+                    }
+                }
+
+                // Nodes
+                for (const [id, commit] of this.engine.commits.entries()) {
+                    const node = this.nodes.get(id);
+                    if (!node) continue;
+
+                    node.x = this.lerp(node.x, node.targetX, 0.18);
+                    node.y = this.lerp(node.y, node.targetY, 0.18);
+                    node.scale = this.lerp(node.scale, node.targetScale, 0.18);
+
+                    if (node.scale < 0.05) continue;
+
+                    this.ctx.save();
+                    this.ctx.translate(node.x, node.y);
+                    this.ctx.scale(node.scale, node.scale);
+
+                    this.ctx.beginPath();
+                    this.ctx.arc(0, 0, this.NODE_RADIUS, 0, Math.PI * 2);
+                    this.ctx.fillStyle = node.color;
+                    this.ctx.fill();
+                    this.ctx.lineWidth = 2.5;
+                    this.ctx.strokeStyle = '#0f172a';
+                    this.ctx.stroke();
+                    
+                    this.ctx.beginPath();
+                    this.ctx.arc(0, 0, this.NODE_RADIUS - 2.5, 0, Math.PI * 2);
+                    this.ctx.strokeStyle = '#ffffff';
+                    this.ctx.lineWidth = 1.5;
+                    this.ctx.stroke();
+
+                    this.ctx.font = '9px "Fira Code", monospace';
+                    this.ctx.fillStyle = '#64748b';
+                    this.ctx.textAlign = 'center';
+                    this.ctx.fillText(id, 0, this.NODE_RADIUS + 13);
+
+                    this.ctx.restore();
+                }
+
+                // Branch / Remote labels
+                const pointersByCommit = new Map();
+                for (const [name, commitId] of this.engine.branches.entries()) {
+                    if (!pointersByCommit.has(commitId)) pointersByCommit.set(commitId, []);
+                    pointersByCommit.get(commitId).push({ type: 'local', name });
+                }
+                for (const [name, commitId] of this.engine.remotes.entries()) {
+                    if (!pointersByCommit.has(commitId)) pointersByCommit.set(commitId, []);
+                    pointersByCommit.get(commitId).push({ type: 'remote', name });
+                }
+
+                for (const [commitId, labels] of pointersByCommit.entries()) {
+                    const node = this.nodes.get(commitId);
+                    if (!node) continue;
+
+                    let currentY = node.y - this.NODE_RADIUS - 14;
+                    
+                    labels.sort((a, b) => (a.type === b.type) ? 0 : (a.type === 'local' ? -1 : 1));
+
+                    if (labels.length > 0) {
+                        this.ctx.beginPath();
+                        this.ctx.moveTo(node.x, node.y - this.NODE_RADIUS);
+                        this.ctx.lineTo(node.x, currentY + 8);
+                        this.ctx.strokeStyle = '#475569';
+                        this.ctx.lineWidth = 1.5;
+                        this.ctx.stroke();
+                    }
+
+                    for (let i = labels.length - 1; i >= 0; i--) {
+                        const lbl = labels[i];
+                        const isHead = (lbl.type === 'local' && this.engine.head === lbl.name);
+                        const bg = lbl.type === 'local' ? '#3b82f6' : '#10b981';
+                        
+                        this.ctx.save();
+                        if (isHead) {
+                            const headText = "HEAD";
+                            this.ctx.font = '10px "Inter", sans-serif';
+                            const headW = this.ctx.measureText(headText).width + 16;
+                            const branchW = this.ctx.measureText(lbl.name).width + 16;
+                            const totalW = headW + 4 + branchW;
+                            
+                            this.drawLabel(headText, node.x - totalW/2, currentY, '#f1f5f9', '#0f172a');
+                            this.drawLabel(lbl.name, node.x - totalW/2 + headW + 4, currentY, bg, '#ffffff', true);
+                        } else {
+                            const w = this.ctx.measureText(lbl.name).width + 16;
+                            this.drawLabel(lbl.name, node.x - w/2, currentY, bg, '#ffffff');
+                        }
+                        this.ctx.restore();
+
+                        currentY -= 26;
+                    }
+                }
+
+                this.ctx.restore();
+                requestAnimationFrame(this.animate);
+            }
+        }
+
+        // Global engine + renderer
+        let engine;
+        let renderer;
+
+        function simulateTeamAction(user, action, extraBranch = null) {
+            if (!engine) return;
+
+            const userName = user === 'alice' ? 'Alice' : user === 'bob' ? 'Bob' : 'Team';
+            const prefix = `[${userName}]`;
+
+            // Temporarily hijack logger
+            const originalOnLog = engine.onLog;
+            engine.onLog = (msg, type) => {
+                originalOnLog(`${prefix} ${msg}`, type);
+            };
+
+            try {
+                switch (action) {
+                    case 'commit':
+                        engine.commit(`Update from ${userName.toLowerCase()}`);
+                        break;
+                    case 'push':
+                        engine.push();
+                        break;
+                    case 'pull':
+                        engine.pull();
+                        break;
+                    case 'checkout-b':
+                        const branch = extraBranch || `feature-${user}-${Math.floor(Math.random()*900)+100}`;
+                        engine.checkout_b(branch);
+                        break;
+                    case 'merge':
+                        // Try to merge a random other branch
+                        const locals = engine.getLocalBranches().filter(b => b !== engine.head);
+                        if (locals.length > 0) {
+                            engine.merge(locals[Math.floor(Math.random() * locals.length)]);
+                        } else {
+                            engine.log("No other branches to merge", "error");
+                        }
+                        break;
+                    case 'random':
+                        // Recursive call with random
+                        const users = ['alice', 'bob'];
+                        const actions = ['commit', 'push', 'pull', 'checkout-b'];
+                        const randUser = users[Math.floor(Math.random() * users.length)];
+                        const randAction = actions[Math.floor(Math.random() * actions.length)];
+                        simulateTeamAction(randUser, randAction);
+                        return;
+                }
+            } finally {
+                engine.onLog = originalOnLog;
+            }
+        }
+
+        document.addEventListener('DOMContentLoaded', () => {
+            engine = new GitEngine();
+            renderer = new GraphRenderer('gitCanvas', engine);
+            
+            const termEl = document.getElementById('terminal');
+            const termContainer = document.getElementById('terminal-container');
+            const selectBranch = document.getElementById('branch-select');
+            const selectMerge = document.getElementById('merge-select');
+            const undoBtn = document.getElementById('btn-undo');
+            const resetBtn = document.getElementById('btn-reset');
+
+            // Connect engine callbacks
+            engine.onLog = (msg, type) => {
+                const div = document.createElement('div');
+                div.textContent = msg;
+                if (type === 'error') div.className = 'text-red-400';
+                else if (type === 'remote') div.className = 'text-emerald-400';
+                else if (msg.startsWith('>')) div.className = 'text-blue-300 font-semibold mt-1.5';
+                else if (msg.startsWith('[')) div.className = 'text-amber-300';
+                
+                termEl.appendChild(div);
+                termContainer.scrollTop = termContainer.scrollHeight;
+            };
+
+            engine.onStateChange = () => {
+                // Update branch selects
+                const localBranches = engine.getLocalBranches();
+                const remoteOnly = Array.from(engine.remotes.keys())
+                    .map(r => r.replace('origin/', ''))
+                    .filter(b => !localBranches.includes(b));
+
+                selectBranch.innerHTML = '';
+                localBranches.forEach(b => {
+                    const opt = document.createElement('option');
+                    opt.value = b;
+                    opt.textContent = b + (engine.head === b ? ' (active)' : '');
+                    if (engine.head === b) opt.selected = true;
+                    selectBranch.appendChild(opt);
+                });
+
+                if (remoteOnly.length > 0) {
+                    const group = document.createElement('optgroup');
+                    group.label = 'Remote-only';
+                    remoteOnly.forEach(b => {
+                        const opt = document.createElement('option');
+                        opt.value = b;
+                        opt.textContent = `origin/${b}`;
+                        group.appendChild(opt);
+                    });
+                    selectBranch.appendChild(group);
+                }
+
+                // Merge select
+                selectMerge.innerHTML = '';
+                const mergeable = localBranches.filter(b => b !== engine.head);
+                if (mergeable.length === 0) {
+                    const opt = document.createElement('option');
+                    opt.textContent = '— no other branches —';
+                    opt.disabled = true;
+                    selectMerge.appendChild(opt);
+                } else {
+                    mergeable.forEach(b => {
+                        const opt = document.createElement('option');
+                        opt.value = b;
+                        opt.textContent = b;
+                        selectMerge.appendChild(opt);
+                    });
+                }
+
+                // Update undo button state
+                undoBtn.disabled = engine.history.length === 0;
+            };
+
+            // Button bindings
+            document.getElementById('btn-commit').addEventListener('click', () => engine.commit("Update code"));
+            document.getElementById('btn-checkout-b').addEventListener('click', () => {
+                const input = document.getElementById('branch-input');
+                const name = input.value || `feature-${Math.floor(Math.random()*80)+20}`;
+                engine.checkout_b(name);
+                input.value = '';
+            });
+            document.getElementById('btn-checkout').addEventListener('click', () => {
+                if (selectBranch.value) engine.checkout(selectBranch.value);
+            });
+            document.getElementById('btn-merge').addEventListener('click', () => {
+                if (selectMerge.value) engine.merge(selectMerge.value);
+            });
+            document.getElementById('btn-push').addEventListener('click', () => engine.push());
+            document.getElementById('btn-pull').addEventListener('click', () => engine.pull());
+
+            // Undo
+            undoBtn.addEventListener('click', () => engine.undo());
+
+            // Reset
+            resetBtn.addEventListener('click', () => {
+                if (confirm('Reset entire simulation to initial state?')) {
+                    location.reload();
+                }
+            });
+
+            // Keyboard shortcuts
+            document.addEventListener('keydown', (e) => {
+                if (e.key === 'z' && (e.ctrlKey || e.metaKey)) {
+                    e.preventDefault();
+                    engine.undo();
+                }
+                if (e.key.toLowerCase() === 'c' && e.altKey) {
+                    e.preventDefault();
+                    engine.commit("Quick commit (Alt+C)");
+                }
+            });
+
+            // Boot
+            engine.triggerChange();
+            
+            // Welcome message
+            setTimeout(() => {
+                engine.log("Welcome! Try the Team Activity buttons on the right →");
+                engine.log("All users share the same remote repository.");
+            }, 800);
+
+            // Expose for debugging
+            window.gitEngine = engine;
+        });
+    </script>
+</body>
+</html>

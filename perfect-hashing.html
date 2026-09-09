@@ -1,0 +1,399 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Perfect Hashing (FKS) Visualization</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* Smooth transform animation for moving the keys */
+        .transition-transform {
+            transition-property: transform;
+            transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+            transition-duration: 1000ms;
+        }
+        .transition-opacity {
+            transition-property: opacity;
+            transition-timing-function: ease-in-out;
+            transition-duration: 700ms;
+        }
+    </style>
+</head>
+<body class="bg-slate-50 p-4 md:p-8 font-sans text-slate-800 flex flex-col items-center min-h-screen">
+
+    <!-- Control Panel -->
+    <div class="w-full max-w-5xl bg-white p-6 rounded-xl shadow-md border-l-4 border-blue-600 mb-6 flex flex-col md:flex-row gap-6 justify-between items-start md:items-center">
+        <div class="flex-1">
+            <h1 class="text-2xl font-extrabold text-slate-900" id="step-title">Loading...</h1>
+            <p class="text-slate-600 mt-2 text-sm md:text-base leading-relaxed" id="step-desc">
+                Loading description...
+            </p>
+        </div>
+        <div class="flex space-x-3 shrink-0">
+            <button id="reset-btn" onclick="resetViz()" class="bg-slate-100 hover:bg-slate-200 text-slate-700 px-5 py-2.5 rounded-lg shadow-sm font-semibold transition-colors focus:outline-none focus:ring-2 focus:ring-slate-400">
+                Reset
+            </button>
+            <button id="next-btn" onclick="nextStep()" class="bg-blue-600 hover:bg-blue-700 text-white px-5 py-2.5 rounded-lg shadow-md font-semibold transition-colors focus:outline-none focus:ring-2 focus:ring-blue-500">
+                Next Step
+            </button>
+        </div>
+    </div>
+
+    <!-- Main Visualization Canvas -->
+    <div id="canvas" class="relative w-full max-w-5xl h-[700px] bg-white border border-slate-200 rounded-xl shadow-inner overflow-hidden">
+        
+        <!-- SVG Layer for drawing connection lines -->
+        <svg id="svg-layer" class="absolute inset-0 z-0 pointer-events-none w-full h-full"></svg>
+
+        <!-- Labels Layer -->
+        <div id="labels-layer" class="absolute inset-0 z-10 pointer-events-none">
+            <div class="absolute text-sm font-bold text-slate-400 uppercase tracking-widest" style="left: 60px; top: 90px;">Primary (L1)</div>
+            <div id="l2-label" class="absolute text-sm font-bold text-slate-400 uppercase tracking-widest opacity-0 transition-opacity" style="left: 280px; top: 90px;">Secondary (L2) Tables</div>
+        </div>
+
+        <!-- Level 1 Table Background -->
+        <div id="l1-bg" class="absolute inset-0 z-10 pointer-events-none"></div>
+
+        <!-- Level 2 Tables Background -->
+        <div id="l2-bg" class="absolute inset-0 z-10 pointer-events-none"></div>
+
+        <!-- Keys Layer (Movable Elements) -->
+        <div id="keys-layer" class="absolute inset-0 z-30 pointer-events-none"></div>
+    </div>
+
+    <script>
+        // --- 1. CONFIGURATION & DATA ---
+        // We use a specific set of keys to demonstrate varying bucket sizes (0, 1, 2, and 3 items)
+        const keys = [14, 21, 8, 9, 16, 23, 11, 20, 27];
+        const M = 7;     // Primary Hash Table Size
+        const p = 31;    // Prime number > max(keys) used in secondary hash
+        
+        // Layout Constants
+        const KEY_START_X = 140;
+        const KEY_START_Y = 30;
+        const L1_START_X = 60;
+        const L1_START_Y = 130;
+        const L1_WIDTH = 80;
+        const L1_HEIGHT = 56;
+        const ROW_HEIGHT = 70;
+        const L2_START_X = 280;
+        const L2_SLOT_WIDTH = 48;
+        const L2_HEIGHT = 56;
+
+        // --- 2. STATE & DATA STRUCTURES ---
+        let currentStep = 0;
+        const state = {
+            keysNodes: {},
+            l1Buckets: Array.from({length: M}, () => []),
+            l2Params: Array.from({length: M}, () => null),
+        };
+
+        const stepTexts = [
+            {
+                title: "Initial State: The FKS Perfect Hashing Scheme",
+                desc: "We want to store 9 static keys. FKS guarantees O(1) worst-case lookup time by using a 2-level hash table. Let's start with our keys at the top."
+            },
+            {
+                title: "Step 1: Primary Hashing (Level 1)",
+                desc: "Keys are mapped to an array of size M=7 using h₁(x) = x mod 7. Because of the pigeonhole principle, collisions occur (highlighted in red in buckets 0, 2, and 6)."
+            },
+            {
+                title: "Step 2: Allocate Secondary Tables",
+                desc: "To resolve collisions, every bucket with k > 1 items gets a secondary table of size m = k². Squaring the count guarantees we can find a collision-free hash function!"
+            },
+            {
+                title: "Step 3: Secondary Hashing (Level 2)",
+                desc: "We use h₂(x) = ((a·x + b) mod 31) mod m for each table, picking parameters 'a' and 'b' that cause zero collisions. Perfect hashing achieved! Every look up is now O(1)."
+            }
+        ];
+
+        // --- 3. INITIALIZATION LOGIC ---
+        function init() {
+            // Pre-calculate L1 distributions
+            keys.forEach(val => state.l1Buckets[val % M].push(val));
+
+            // Pre-calculate L2 FKS parameters (Find valid a, b for each bucket)
+            for (let i = 0; i < M; i++) {
+                let bucket = state.l1Buckets[i];
+                let k_i = bucket.length;
+                if (k_i > 1) {
+                    let m = k_i * k_i; // Rule: secondary table size = k^2
+                    let found = false;
+                    for (let a = 1; a < p && !found; a++) {
+                        for (let b = 0; b < p && !found; b++) {
+                            let slots = new Set();
+                            let collision = false;
+                            for (let val of bucket) {
+                                let hash = ((a * val + b) % p) % m;
+                                if (slots.has(hash)) { collision = true; break; }
+                                slots.add(hash);
+                            }
+                            if (!collision) {
+                                state.l2Params[i] = {a, b, m};
+                                found = true;
+                            }
+                        }
+                    }
+                } else if (k_i === 1) {
+                    // Trivial case for 1 item
+                    state.l2Params[i] = {a: 1, b: 0, m: 1};
+                }
+            }
+
+            // Render DOM Elements
+            renderL1();
+            renderKeys();
+            updateUI();
+        }
+
+        function renderL1() {
+            const l1Bg = document.getElementById('l1-bg');
+            l1Bg.innerHTML = '';
+            for (let i = 0; i < M; i++) {
+                let box = document.createElement('div');
+                box.id = `l1-box-${i}`;
+                box.className = `absolute border-2 border-slate-300 bg-slate-50 shadow-sm rounded-md flex flex-col transition-colors duration-500 z-10`;
+                box.style.left = L1_START_X + 'px';
+                box.style.top = (L1_START_Y + i * ROW_HEIGHT) + 'px';
+                box.style.width = L1_WIDTH + 'px';
+                box.style.height = L1_HEIGHT + 'px';
+                
+                // Bucket Index Label
+                box.innerHTML = `<span class="absolute -left-8 top-3 text-slate-500 font-bold text-lg">${i}</span>`;
+                l1Bg.appendChild(box);
+            }
+        }
+
+        function renderKeys() {
+            const keysLayer = document.getElementById('keys-layer');
+            keysLayer.innerHTML = '';
+            keys.forEach((val, index) => {
+                let keyNode = document.createElement('div');
+                keyNode.id = `key-${val}`;
+                keyNode.className = `absolute w-10 h-10 rounded-full bg-blue-500 text-white font-bold flex items-center justify-center shadow-md transition-transform z-30`;
+                
+                let origX = KEY_START_X + index * 65;
+                let origY = KEY_START_Y;
+                
+                keyNode.style.left = origX + 'px';
+                keyNode.style.top = origY + 'px';
+                keyNode.dataset.origX = origX;
+                keyNode.dataset.origY = origY;
+                keyNode.textContent = val;
+                
+                keysLayer.appendChild(keyNode);
+                state.keysNodes[val] = keyNode;
+            });
+        }
+
+        // --- 4. STEP-BY-STEP ANIMATION LOGIC ---
+        function nextStep() {
+            if (currentStep === 0) step1_moveToL1();
+            else if (currentStep === 1) step2_showL2();
+            else if (currentStep === 2) step3_moveToL2();
+            else return;
+
+            currentStep++;
+            updateUI();
+        }
+
+        function step1_moveToL1() {
+            let bucketCounts = Array(M).fill(0);
+            keys.forEach(val => {
+                let bucket = val % M;
+                let count = bucketCounts[bucket];
+                bucketCounts[bucket]++;
+
+                // Calculate positions to stack them inside the L1 box
+                let targetX = L1_START_X + 6 + count * 16;
+                let targetY = L1_START_Y + bucket * ROW_HEIGHT + 6;
+
+                let node = state.keysNodes[val];
+                // Translate relative to original starting coordinates
+                node.style.transform = `translate(${targetX - node.dataset.origX}px, ${targetY - node.dataset.origY}px)`;
+            });
+
+            // Highlight collision buckets in red after keys arrive
+            setTimeout(() => {
+                for (let i = 0; i < M; i++) {
+                    let k_i = state.l1Buckets[i].length;
+                    let l1Box = document.getElementById(`l1-box-${i}`);
+                    if (k_i > 1) {
+                        l1Box.classList.add('border-red-400', 'bg-red-50');
+                        l1Box.classList.remove('border-slate-300', 'bg-slate-50');
+                    } else if (k_i === 1) {
+                        l1Box.classList.add('border-emerald-400', 'bg-emerald-50');
+                        l1Box.classList.remove('border-slate-300', 'bg-slate-50');
+                    }
+                }
+            }, 800);
+        }
+
+        function step2_showL2() {
+            document.getElementById('l2-label').classList.remove('opacity-0');
+            const l2Container = document.getElementById('l2-bg');
+            
+            for (let i = 0; i < M; i++) {
+                let k_i = state.l1Buckets[i].length;
+                if (k_i === 0) continue;
+
+                let params = state.l2Params[i];
+                let m = params.m;
+
+                // Draw secondary slots
+                for (let j = 0; j < m; j++) {
+                    let slot = document.createElement('div');
+                    let colorClass = k_i > 1 ? 'border-emerald-300 bg-emerald-50' : 'border-slate-300 bg-slate-50';
+                    slot.className = `absolute border-2 ${colorClass} shadow-sm rounded flex items-center justify-center opacity-0 transition-opacity z-10`;
+                    slot.style.width = L2_SLOT_WIDTH + 'px';
+                    slot.style.height = L2_HEIGHT + 'px';
+                    slot.style.left = (L2_START_X + j * L2_SLOT_WIDTH) + 'px';
+                    slot.style.top = (L1_START_Y + i * ROW_HEIGHT) + 'px';
+                    
+                    // Tiny index label below slot
+                    slot.innerHTML = `<span class="absolute -bottom-5 text-[11px] text-slate-400 font-medium">${j}</span>`;
+                    l2Container.appendChild(slot);
+
+                    // Fade in stagger
+                    setTimeout(() => slot.classList.remove('opacity-0'), 100 + j * 40);
+                }
+
+                // Draw Math Info Label
+                let text = document.createElement('div');
+                text.className = 'absolute text-sm font-mono text-slate-600 opacity-0 transition-opacity bg-white px-2 py-1 rounded shadow-sm border border-slate-100 z-20';
+                text.style.left = (L2_START_X + m * L2_SLOT_WIDTH + 24) + 'px';
+                text.style.top = (L1_START_Y + i * ROW_HEIGHT + 12) + 'px';
+                if(k_i > 1) {
+                    text.innerHTML = `<span class="font-bold text-emerald-600 text-base">m=${m}</span> <span class="text-slate-400 mx-1">|</span> h₂ = (${params.a}x+${params.b})%31%${m}`;
+                } else {
+                    text.innerHTML = `<span class="text-slate-400">m=1 (No secondary collision possible)</span>`;
+                }
+                l2Container.appendChild(text);
+                setTimeout(() => text.classList.remove('opacity-0'), 400);
+
+                // Draw Connecting Line
+                setTimeout(() => {
+                    drawLine(L1_START_X + L1_WIDTH + 5, L1_START_Y + i * ROW_HEIGHT + L1_HEIGHT/2, L2_START_X - 5, L1_START_Y + i * ROW_HEIGHT + L2_HEIGHT/2);
+                }, 200);
+            }
+        }
+
+        function step3_moveToL2() {
+            // Clean up L1 red highlight visuals
+            for (let i = 0; i < M; i++) {
+                let l1Box = document.getElementById(`l1-box-${i}`);
+                if (l1Box) {
+                    l1Box.classList.remove('border-red-400', 'bg-red-50', 'border-emerald-400', 'bg-emerald-50');
+                    l1Box.classList.add('border-slate-300', 'bg-slate-50', 'opacity-50');
+                }
+            }
+
+            // Move each key to its perfect secondary slot
+            keys.forEach(val => {
+                let bucket = val % M;
+                let params = state.l2Params[bucket];
+                let hash2 = ((params.a * val + params.b) % p) % params.m;
+
+                // Center 40px key in 48x56px slot
+                let offsetX = (L2_SLOT_WIDTH - 40) / 2;
+                let offsetY = (L2_HEIGHT - 40) / 2;
+
+                let targetX = L2_START_X + hash2 * L2_SLOT_WIDTH + offsetX;
+                let targetY = L1_START_Y + bucket * ROW_HEIGHT + offsetY;
+
+                let node = state.keysNodes[val];
+                node.style.transform = `translate(${targetX - node.dataset.origX}px, ${targetY - node.dataset.origY}px)`;
+                
+                // Change color to green to indicate success
+                setTimeout(() => {
+                    node.classList.remove('bg-blue-500');
+                    node.classList.add('bg-emerald-500', 'ring-4', 'ring-emerald-200');
+                }, 800);
+            });
+        }
+
+        // --- 5. HELPERS & UTILITIES ---
+        function drawLine(x1, y1, x2, y2) {
+            const svg = document.getElementById('svg-layer');
+            const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+            line.setAttribute('x1', x1);
+            line.setAttribute('y1', y1);
+            line.setAttribute('x2', x2);
+            line.setAttribute('y2', y2);
+            line.setAttribute('stroke', '#94a3b8'); // tailwind slate-400
+            line.setAttribute('stroke-width', '2');
+            line.setAttribute('stroke-dasharray', '6,4');
+            
+            // Marker / Arrow head
+            const markerId = `arrow-${Math.random()}`;
+            const marker = document.createElementNS('http://www.w3.org/2000/svg', 'marker');
+            marker.setAttribute('id', markerId);
+            marker.setAttribute('markerWidth', '10');
+            marker.setAttribute('markerHeight', '10');
+            marker.setAttribute('refX', '9');
+            marker.setAttribute('refY', '3');
+            marker.setAttribute('orient', 'auto');
+            marker.setAttribute('markerUnits', 'strokeWidth');
+            
+            const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+            path.setAttribute('d', 'M0,0 L0,6 L9,3 z');
+            path.setAttribute('fill', '#94a3b8');
+            marker.appendChild(path);
+            svg.appendChild(marker);
+            
+            line.setAttribute('marker-end', `url(#${markerId})`);
+            
+            // Animation via opacity
+            line.style.opacity = '0';
+            line.style.transition = 'opacity 0.5s ease';
+            svg.appendChild(line);
+            
+            // Trigger reflow & fade in
+            requestAnimationFrame(() => line.style.opacity = '1');
+        }
+
+        function updateUI() {
+            document.getElementById('step-title').textContent = stepTexts[currentStep].title;
+            document.getElementById('step-desc').textContent = stepTexts[currentStep].desc;
+
+            const nextBtn = document.getElementById('next-btn');
+            if (currentStep === stepTexts.length - 1) {
+                nextBtn.disabled = true;
+                nextBtn.classList.add('opacity-40', 'cursor-not-allowed');
+                nextBtn.innerText = "Animation Complete";
+            } else {
+                nextBtn.disabled = false;
+                nextBtn.classList.remove('opacity-40', 'cursor-not-allowed');
+                nextBtn.innerText = "Next Step";
+            }
+        }
+
+        function resetViz() {
+            currentStep = 0;
+            document.getElementById('svg-layer').innerHTML = '';
+            document.getElementById('l2-bg').innerHTML = '';
+            document.getElementById('l2-label').classList.add('opacity-0');
+
+            // Restore boxes
+            for (let i = 0; i < M; i++) {
+                let l1Box = document.getElementById(`l1-box-${i}`);
+                if(l1Box) {
+                    l1Box.className = `absolute border-2 border-slate-300 bg-slate-50 shadow-sm rounded-md flex flex-col transition-colors duration-500 z-10`;
+                }
+            }
+
+            // Restore keys
+            Object.values(state.keysNodes).forEach(node => {
+                node.style.transform = `translate(0px, 0px)`;
+                node.classList.remove('bg-emerald-500', 'ring-4', 'ring-emerald-200');
+                node.classList.add('bg-blue-500');
+            });
+
+            updateUI();
+        }
+
+        // Bootstrap the app on load
+        window.onload = init;
+    </script>
+</body>
+</html>

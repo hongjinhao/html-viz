@@ -1,0 +1,464 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MapReduce Visualization</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body {
+            background-color: #f8fafc;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+        }
+        
+        .chip {
+            transition: transform 0.4s cubic-bezier(0.34, 1.56, 0.64, 1), opacity 0.4s ease;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
+        }
+
+        /* Dashed pipeline arrows */
+        .arrow-down {
+            width: 2px;
+            height: 16px; /* Compressed height */
+            background-image: linear-gradient(to bottom, #cbd5e1 50%, transparent 50%);
+            background-size: 2px 8px; /* Compressed spacing */
+            margin: 0 auto;
+            position: relative;
+        }
+        .arrow-down::after {
+            content: '';
+            position: absolute;
+            bottom: -4px;
+            left: -4px;
+            width: 8px;
+            height: 8px;
+            border-bottom: 2px solid #cbd5e1;
+            border-right: 2px solid #cbd5e1;
+            transform: rotate(45deg);
+        }
+
+        .data-node {
+            transition: all 0.3s ease;
+            background: white;
+        }
+        .data-node.active {
+            border-color: #3b82f6;
+            box-shadow: 0 0 0 4px rgba(59, 130, 246, 0.15);
+            background: #f0f9ff;
+        }
+
+        .count-badge {
+            transition: all 0.3s ease;
+        }
+    </style>
+</head>
+<body class="min-h-screen p-2 md:p-4 flex flex-col items-center">
+
+    <!-- Header & Controls -->
+    <div class="max-w-5xl w-full flex flex-col md:flex-row items-start md:items-center justify-between bg-white p-4 rounded-2xl shadow-sm border border-slate-200 mb-3 z-10 relative">
+        <div>
+            <h1 class="text-2xl font-bold text-slate-800 tracking-tight">MapReduce <span class="text-blue-500">Visualized</span></h1>
+            <p class="text-slate-500 mt-0.5 text-sm font-medium">Interactive breakdown of distributed data processing</p>
+        </div>
+        <div class="mt-3 md:mt-0 flex gap-3">
+            <button id="btn-reset" class="px-4 py-1.5 rounded-lg border-2 border-slate-200 text-slate-600 font-semibold hover:bg-slate-50 hover:text-slate-900 transition-colors hidden">
+                Reset
+            </button>
+            <button id="btn-next" class="px-5 py-1.5 rounded-lg bg-blue-600 text-white font-semibold hover:bg-blue-700 shadow-md shadow-blue-200 transition-all active:scale-95 flex items-center gap-2">
+                Start Process <span id="next-arrow">→</span>
+            </button>
+        </div>
+    </div>
+
+    <!-- Educational Status Panel -->
+    <div class="max-w-4xl w-full bg-slate-800 text-white p-3 rounded-xl shadow-lg mb-3 relative overflow-hidden">
+        <div class="absolute top-0 left-0 w-1 h-full bg-blue-500" id="progress-bar"></div>
+        <h2 id="phase-title" class="text-lg font-bold text-blue-300 uppercase tracking-wider text-sm mb-1">Phase 0: Input Data</h2>
+        <p id="phase-desc" class="text-base text-slate-200">Welcome! We have a large dataset of words (fruits) that we want to count. In reality, this could be gigabytes of text logs.</p>
+    </div>
+
+    <!-- Visualization Canvas -->
+    <div class="max-w-5xl w-full bg-white border border-slate-200 rounded-3xl p-4 shadow-sm overflow-x-auto">
+        <div class="min-w-[800px] flex flex-col gap-2">
+            
+            <!-- 1. INPUT LEVEL -->
+            <div class="flex flex-col items-center">
+                <span class="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1">Input Source</span>
+                <div id="node-input" class="data-node border-2 border-dashed border-slate-300 rounded-xl min-h-[50px] w-3/4 p-2 flex flex-wrap justify-center items-center gap-1.5">
+                    <!-- Chips inserted via JS -->
+                </div>
+            </div>
+
+            <div class="arrow-down opacity-0 transition-opacity" id="arrow-1"></div>
+
+            <!-- 2. SPLIT / MAPPERS LEVEL -->
+            <div class="flex flex-col">
+                <div class="text-center mb-1"><span class="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Mapper Nodes (Parallel Processing)</span></div>
+                <div class="flex justify-between gap-4 w-full">
+                    <div id="node-map-1" class="data-node flex-1 border-2 border-dashed border-slate-300 rounded-xl min-h-[60px] p-2 flex flex-wrap justify-center items-center gap-1.5 relative">
+                        <div class="absolute -top-2.5 left-4 bg-white px-2 text-[10px] font-bold text-slate-400 rounded">Node 1</div>
+                    </div>
+                    <div id="node-map-2" class="data-node flex-1 border-2 border-dashed border-slate-300 rounded-xl min-h-[60px] p-2 flex flex-wrap justify-center items-center gap-1.5 relative">
+                        <div class="absolute -top-2.5 left-4 bg-white px-2 text-[10px] font-bold text-slate-400 rounded">Node 2</div>
+                    </div>
+                    <div id="node-map-3" class="data-node flex-1 border-2 border-dashed border-slate-300 rounded-xl min-h-[60px] p-2 flex flex-wrap justify-center items-center gap-1.5 relative">
+                        <div class="absolute -top-2.5 left-4 bg-white px-2 text-[10px] font-bold text-slate-400 rounded">Node 3</div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="arrow-down opacity-0 transition-opacity" id="arrow-2"></div>
+
+            <!-- NEW: INTERMEDIATE I/O LEVEL -->
+            <div class="flex flex-col items-center">
+                <span class="text-[10px] font-bold text-amber-500 uppercase tracking-widest mb-1 flex items-center gap-1">
+                    <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4m0 5c0 2.21-3.582 4-8 4s-8-1.79-8-4"></path></svg>
+                    Intermediate Disk I/O (Bottleneck)
+                </span>
+                <div id="node-disk" class="data-node border-2 border-dashed border-amber-300 bg-amber-50/50 rounded-xl min-h-[50px] w-5/6 p-2 flex flex-wrap justify-center items-center gap-1.5 relative">
+                    <div class="absolute -top-2.5 left-4 bg-amber-100 px-2 text-[10px] font-bold text-amber-700 rounded border border-amber-200 shadow-sm">Local Disk Writes</div>
+                </div>
+            </div>
+
+            <div class="arrow-down opacity-0 transition-opacity" id="arrow-3"></div>
+
+            <!-- 3. REDUCERS LEVEL -->
+            <div class="flex flex-col">
+                <div class="text-center mb-1"><span class="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Reducer Nodes (Grouping & Aggregation)</span></div>
+                <div class="flex justify-between gap-4 w-full">
+                    <div id="node-reduce-apple" class="data-node flex-1 border-2 border-dashed border-slate-300 rounded-xl min-h-[70px] p-2 flex flex-col justify-center items-center gap-1.5 relative">
+                        <div class="absolute -top-2.5 left-4 bg-white px-2 text-[10px] font-bold text-slate-400 rounded">Reducer (Apple)</div>
+                    </div>
+                    <div id="node-reduce-banana" class="data-node flex-1 border-2 border-dashed border-slate-300 rounded-xl min-h-[70px] p-2 flex flex-col justify-center items-center gap-1.5 relative">
+                        <div class="absolute -top-2.5 left-4 bg-white px-2 text-[10px] font-bold text-slate-400 rounded">Reducer (Banana)</div>
+                    </div>
+                    <div id="node-reduce-cherry" class="data-node flex-1 border-2 border-dashed border-slate-300 rounded-xl min-h-[70px] p-2 flex flex-col justify-center items-center gap-1.5 relative">
+                        <div class="absolute -top-2.5 left-4 bg-white px-2 text-[10px] font-bold text-slate-400 rounded">Reducer (Cherry)</div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="arrow-down opacity-0 transition-opacity" id="arrow-4"></div>
+
+            <!-- 4. OUTPUT LEVEL -->
+            <div class="flex flex-col items-center">
+                <span class="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1">Final Output</span>
+                <div id="node-output" class="data-node border-2 border-dashed border-slate-300 rounded-xl min-h-[50px] w-1/2 p-2 flex flex-wrap justify-center items-center gap-2 relative">
+                    <div class="absolute -top-2.5 left-4 bg-white px-2 text-[10px] font-bold text-slate-400 rounded">Database / File</div>
+                </div>
+            </div>
+
+        </div>
+    </div>
+
+    <script>
+        // --- DATA SETUP ---
+        const rawWords = [
+            { id: 'c1', type: 'apple', label: '🍎 apple' },
+            { id: 'c2', type: 'banana', label: '🍌 banana' },
+            { id: 'c3', type: 'apple', label: '🍎 apple' },
+            { id: 'c4', type: 'cherry', label: '🍒 cherry' },
+            { id: 'c5', type: 'banana', label: '🍌 banana' },
+            { id: 'c6', type: 'apple', label: '🍎 apple' }
+        ];
+
+        const config = {
+            colors: {
+                apple: 'bg-red-50 border-red-200 text-red-700',
+                banana: 'bg-yellow-50 border-yellow-300 text-yellow-800',
+                cherry: 'bg-rose-50 border-rose-300 text-rose-800',
+                reduced: 'bg-slate-800 border-slate-700 text-white' // Final output style
+            }
+        };
+
+        // State tracking
+        let currentStep = 0;
+        let isAnimating = false;
+        let activeChips = []; // DOM elements of the chips
+        let reducedChips = []; // DOM elements of final results
+
+        // DOM Elements
+        const btnNext = document.getElementById('btn-next');
+        const btnReset = document.getElementById('btn-reset');
+        const phaseTitle = document.getElementById('phase-title');
+        const phaseDesc = document.getElementById('phase-desc');
+        
+        // Node Elements
+        const nodeInput = document.getElementById('node-input');
+        const mapNodes = [
+            document.getElementById('node-map-1'),
+            document.getElementById('node-map-2'),
+            document.getElementById('node-map-3')
+        ];
+        const nodeDisk = document.getElementById('node-disk');
+        const reduceNodes = {
+            apple: document.getElementById('node-reduce-apple'),
+            banana: document.getElementById('node-reduce-banana'),
+            cherry: document.getElementById('node-reduce-cherry')
+        };
+        const nodeOutput = document.getElementById('node-output');
+
+        // --- UTILITY: FLIP ANIMATION ---
+        // This makes elements smoothly fly from one container to another
+        function moveChipsFLIP(chipElements, targetContainers, callback) {
+            if (chipElements.length === 0) {
+                if(callback) callback();
+                return;
+            }
+
+            // 1. FIRST (Get initial bounding boxes)
+            const firsts = chipElements.map(el => el.getBoundingClientRect());
+
+            // 2. DOM MOVE (Append to new containers)
+            chipElements.forEach((el, i) => {
+                targetContainers[i].appendChild(el);
+            });
+
+            // 3. LAST (Get final bounding boxes after reflow)
+            const lasts = chipElements.map(el => el.getBoundingClientRect());
+
+            // 4. INVERT (Transform back to initial position instantly)
+            chipElements.forEach((el, i) => {
+                const dx = firsts[i].left - lasts[i].left;
+                const dy = firsts[i].top - lasts[i].top;
+                el.style.transition = 'none';
+                el.style.transform = `translate(${dx}px, ${dy}px)`;
+            });
+
+            // 5. PLAY (Remove transform to animate to natural position)
+            requestAnimationFrame(() => {
+                requestAnimationFrame(() => {
+                    chipElements.forEach(el => {
+                        el.style.transition = 'transform 0.8s cubic-bezier(0.34, 1.56, 0.64, 1)';
+                        el.style.transform = 'translate(0, 0)';
+                    });
+
+                    // Cleanup
+                    setTimeout(() => {
+                        chipElements.forEach(el => {
+                            el.style.transition = '';
+                            el.style.transform = '';
+                        });
+                        if (callback) callback();
+                    }, 850);
+                });
+            });
+        }
+
+        // --- CHIP CREATION ---
+        function createChip(data) {
+            const chip = document.createElement('div');
+            chip.id = data.id;
+            chip.dataset.type = data.type;
+            chip.dataset.label = data.label;
+            chip.className = `chip inline-flex items-center justify-center px-3 py-1 m-1 border-2 rounded-full font-bold text-xs ${config.colors[data.type]}`;
+            
+            // Inner structure (allowing us to inject the '1' later)
+            chip.innerHTML = `
+                <span class="chip-text">${data.label}</span>
+                <span class="count-badge hidden ml-1.5 px-1.5 py-0.5 rounded text-[10px] bg-white/60 text-slate-900 border border-black/10">1</span>
+            `;
+            return chip;
+        }
+
+        function createReducedChip(type, count) {
+            const chip = document.createElement('div');
+            chip.className = `chip inline-flex items-center justify-center px-4 py-1.5 m-1 border-2 rounded-lg font-bold text-sm shadow-md ${config.colors.reduced}`;
+            chip.style.transform = 'scale(0)';
+            chip.style.opacity = '0';
+            
+            let emoji = type === 'apple' ? '🍎' : (type === 'banana' ? '🍌' : '🍒');
+            chip.innerHTML = `
+                <span>${emoji} ${type}</span>
+                <span class="ml-2.5 px-2 py-0.5 rounded-md bg-blue-500 text-white shadow-inner border border-blue-600">${count}</span>
+            `;
+            return chip;
+        }
+
+        // --- STEP HIGHLIGHTING ---
+        function highlightNodes(nodes) {
+            document.querySelectorAll('.data-node').forEach(n => n.classList.remove('active'));
+            if(Array.isArray(nodes)) {
+                nodes.forEach(n => n.classList.add('active'));
+            } else if (nodes) {
+                nodes.classList.add('active');
+            }
+        }
+
+        // --- STEPS LOGIC ---
+
+        function init() {
+            nodeInput.innerHTML = '';
+            mapNodes.forEach(n => { n.innerHTML = n.innerHTML.split('</div>')[0] + '</div>'; }); // keep labels
+            nodeDisk.innerHTML = nodeDisk.innerHTML.split('</div>')[0] + '</div>';
+            Object.values(reduceNodes).forEach(n => { n.innerHTML = n.innerHTML.split('</div>')[0] + '</div>'; });
+            nodeOutput.innerHTML = nodeOutput.innerHTML.split('</div>')[0] + '</div>';
+            
+            activeChips = [];
+            reducedChips = [];
+            currentStep = 0;
+            
+            [1,2,3,4].forEach(i => document.getElementById(`arrow-${i}`).style.opacity = '0');
+
+            rawWords.forEach(word => {
+                const chip = createChip(word);
+                nodeInput.appendChild(chip);
+                activeChips.push(chip);
+            });
+
+            highlightNodes(nodeInput);
+            updateUI("Phase 0: Input Data", "Welcome! We have a large dataset of words that we want to count. We hit start to push them into the cluster.", "Start Split", 0);
+            btnReset.classList.add('hidden');
+        }
+
+        function stepSplit() {
+            document.getElementById('arrow-1').style.opacity = '1';
+            highlightNodes(mapNodes);
+            updateUI("Phase 1: Split", "The system splits the massive dataset into smaller, manageable chunks. Each chunk is sent to a separate worker node for parallel processing.", "Execute Map", 16);
+
+            // Determine targets (2 items per map node)
+            const targets = [
+                mapNodes[0], mapNodes[0], 
+                mapNodes[1], mapNodes[1], 
+                mapNodes[2], mapNodes[2]
+            ];
+
+            moveChipsFLIP(activeChips, targets, () => { isAnimating = false; });
+        }
+
+        function stepMap() {
+            highlightNodes(mapNodes);
+            updateUI("Phase 2: Map", "Worker nodes 'Map' the data. They look at their chunk and convert every item into a Key-Value pair: <b>(Word, 1)</b>.", "Write to Disk", 33);
+
+            activeChips.forEach((chip, index) => {
+                setTimeout(() => {
+                    chip.style.transform = 'scale(0.8)';
+                    setTimeout(() => {
+                        chip.querySelector('.count-badge').classList.remove('hidden');
+                        chip.classList.add('ring-2', 'ring-blue-400', 'ring-offset-1');
+                        chip.style.transform = 'scale(1)';
+                    }, 200);
+                }, index * 100); // Stagger effect
+            });
+
+            setTimeout(() => { isAnimating = false; }, activeChips.length * 100 + 300);
+        }
+
+        function stepDiskIO() {
+            document.getElementById('arrow-2').style.opacity = '1';
+            highlightNodes(nodeDisk);
+            nodeDisk.classList.add('ring-2', 'ring-amber-400', 'bg-amber-100/50');
+            
+            updateUI(
+                "Phase 2.5: Disk I/O <span class='text-amber-300'>(The Bottleneck)</span>", 
+                "Unlike Apache Spark (which keeps data in RAM), MapReduce writes intermediate mapped results to physical local disks. This <b>heavy Disk I/O</b> is the primary reason MapReduce is slower.", 
+                "Execute Shuffle", 
+                50
+            );
+
+            const targets = activeChips.map(() => nodeDisk);
+            moveChipsFLIP(activeChips, targets, () => {
+                setTimeout(() => { nodeDisk.classList.remove('ring-2', 'ring-amber-400', 'bg-amber-100/50'); }, 400);
+                isAnimating = false; 
+            });
+        }
+
+        function stepShuffle() {
+            document.getElementById('arrow-3').style.opacity = '1';
+            highlightNodes(Object.values(reduceNodes));
+            updateUI("Phase 3: Shuffle & Sort", "The framework reads from the disks and routes (shuffles) all identical keys across the network so they end up at the exact same Reducer node.", "Execute Reduce", 66);
+
+            // Map each chip to its corresponding reducer based on word type
+            const targets = activeChips.map(chip => reduceNodes[chip.dataset.type]);
+
+            moveChipsFLIP(activeChips, targets, () => {
+                // Organize items visually into columns within reducers
+                activeChips.forEach(chip => chip.style.margin = "1px 0"); 
+                isAnimating = false; 
+            });
+        }
+
+        function stepReduce() {
+            highlightNodes(Object.values(reduceNodes));
+            updateUI("Phase 4: Reduce", "Each Reducer processes its group. It sums up all the '1's for its assigned key, producing the final count for that specific word.", "Produce Output", 83);
+
+            // Group by type to calculate final counts
+            const counts = { apple: 0, banana: 0, cherry: 0 };
+            activeChips.forEach(chip => { counts[chip.dataset.type]++; });
+
+            // Fade out old mapped chips
+            activeChips.forEach(chip => {
+                chip.style.opacity = '0';
+                chip.style.transform = 'scale(0.5)';
+            });
+
+            setTimeout(() => {
+                // Remove old chips from DOM
+                activeChips.forEach(chip => chip.remove());
+                activeChips = [];
+
+                // Create and show Reduced chips
+                Object.keys(counts).forEach(type => {
+                    if (counts[type] > 0) {
+                        const rChip = createReducedChip(type, counts[type]);
+                        reduceNodes[type].appendChild(rChip);
+                        reducedChips.push(rChip);
+
+                        // Animate in
+                        setTimeout(() => {
+                            rChip.style.opacity = '1';
+                            rChip.style.transform = 'scale(1)';
+                        }, 50);
+                    }
+                });
+                
+                setTimeout(() => { isAnimating = false; }, 400);
+
+            }, 400);
+        }
+
+        function stepOutput() {
+            document.getElementById('arrow-4').style.opacity = '1';
+            highlightNodes(nodeOutput);
+            updateUI("Phase 5: Final Output", "The aggregated results from all Reducers are written to the final output file or database. The MapReduce job is complete!", "Finish", 100);
+
+            const targets = reducedChips.map(() => nodeOutput);
+            moveChipsFLIP(reducedChips, targets, () => {
+                btnNext.classList.add('hidden');
+                btnReset.classList.remove('hidden');
+                isAnimating = false;
+            });
+        }
+
+        // --- CONTROLLER ---
+
+        const steps = [stepSplit, stepMap, stepDiskIO, stepShuffle, stepReduce, stepOutput];
+
+        btnNext.addEventListener('click', () => {
+            if (isAnimating) return;
+            if (currentStep < steps.length) {
+                isAnimating = true;
+                steps[currentStep]();
+                currentStep++;
+            }
+        });
+
+        btnReset.addEventListener('click', () => {
+            btnNext.classList.remove('hidden');
+            init();
+        });
+
+        function updateUI(title, desc, btnText, progress) {
+            phaseTitle.innerHTML = title;
+            phaseDesc.innerHTML = desc;
+            btnNext.innerHTML = `${btnText} <span id="next-arrow">→</span>`;
+            document.getElementById('progress-bar').style.height = `${progress}%`;
+            document.getElementById('progress-bar').style.transition = 'height 0.5s ease-out';
+        }
+
+        // Start initial state
+        init();
+
+    </script>
+</body>
+</html>

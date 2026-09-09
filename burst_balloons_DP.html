@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Burst Balloons DP Explained</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        .balloon {
+            transition: all 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+        }
+        .balloon.popped {
+            transform: scale(0);
+            opacity: 0;
+        }
+        .cell-highlight {
+            background-color: rgba(59, 130, 246, 0.2);
+            border: 2px solid #3b82f6;
+        }
+        @keyframes float {
+            0% { transform: translateY(0px); }
+            50% { transform: translateY(-10px); }
+            100% { transform: translateY(0px); }
+        }
+        .floating {
+            animation: float 3s ease-in-out infinite;
+        }
+    </style>
+</head>
+<body class="bg-slate-50 min-h-screen font-sans text-slate-900">
+
+    <div class="max-w-5xl mx-auto p-6">
+        <header class="mb-10 text-center">
+            <h1 class="text-4xl font-bold text-slate-800 mb-2">Burst Balloons</h1>
+            <p class="text-slate-600 italic">Visualizing the "Last Balloon to Burst" Strategy</p>
+        </header>
+
+        <!-- Problem Explanation Section -->
+        <section class="bg-white rounded-xl shadow-sm p-6 mb-8 border border-slate-200">
+            <h2 class="text-2xl font-semibold mb-4 text-blue-600">The Intuition</h2>
+            <div class="grid md:grid-cols-2 gap-8">
+                <div>
+                    <p class="mb-4">
+                        In the recursive code you provided, the core logic is: 
+                        <code class="bg-slate-100 p-1 rounded">ans = nums[i-1] * nums[k] * nums[j+1]</code>.
+                    </p>
+                    <p class="text-sm text-slate-600 leading-relaxed">
+                        Instead of thinking about which balloon to burst <strong>first</strong>, we think about which balloon $k$ in the range $[i, j]$ is the <strong>last</strong> to burst. 
+                        <br><br>
+                        When balloon $k$ is the last to burst in that range, its neighbors are naturally the balloons that were <em>outside</em> the current range: <span class="font-bold text-red-500">nums[i-1]</span> and <span class="font-bold text-red-500">nums[j+1]</span>.
+                    </p>
+                </div>
+                <div class="bg-slate-900 rounded-lg p-4 text-sm font-mono text-blue-300 overflow-x-auto">
+                    <pre>
+# The DP Equation
+dp[i][j] = max(
+  dp[i][k-1] + 
+  nums[i-1] * nums[k] * nums[j+1] + 
+  dp[k+1][j]
+)
+for k in range(i, j+1)
+                    </pre>
+                </div>
+            </div>
+        </section>
+
+        <!-- Interactive Playground -->
+        <section class="bg-white rounded-xl shadow-md p-6 border border-slate-200 mb-8">
+            <div class="flex justify-between items-center mb-6">
+                <h2 class="text-xl font-bold">Interactive Visualization</h2>
+                <div class="space-x-2">
+                    <button onclick="resetSim()" class="px-4 py-2 bg-slate-200 hover:bg-slate-300 rounded-lg transition text-sm">Reset</button>
+                    <button id="stepBtn" onclick="nextStep()" class="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg transition text-sm">Next Step</button>
+                </div>
+            </div>
+
+            <!-- Balloon Row -->
+            <div class="flex justify-center items-end space-x-4 h-48 mb-12 border-b border-slate-100 pb-8">
+                <!-- Virtual Boundary 1 -->
+                <div class="flex flex-col items-center">
+                    <div class="w-12 h-12 rounded-full bg-slate-300 border-2 border-dashed border-slate-400 flex items-center justify-center font-bold text-slate-600">1</div>
+                    <span class="text-xs mt-2 text-slate-400">nums[0]</span>
+                </div>
+                
+                <!-- Main Balloons -->
+                <div id="balloon-container" class="flex space-x-4">
+                    <!-- Dynamic balloons go here -->
+                </div>
+
+                <!-- Virtual Boundary 2 -->
+                <div class="flex flex-col items-center">
+                    <div class="w-12 h-12 rounded-full bg-slate-300 border-2 border-dashed border-slate-400 flex items-center justify-center font-bold text-slate-600">1</div>
+                    <span class="text-xs mt-2 text-slate-400">nums[n-1]</span>
+                </div>
+            </div>
+
+            <!-- Explanation Box -->
+            <div id="status-box" class="bg-blue-50 border-l-4 border-blue-500 p-4 mb-8 min-h-[80px]">
+                <p id="status-text" class="text-blue-800">Click "Next Step" to begin filling the DP table.</p>
+            </div>
+
+            <!-- DP Table -->
+            <div class="overflow-x-auto">
+                <table class="mx-auto border-collapse">
+                    <thead>
+                        <tr id="table-header">
+                            <!-- Headers go here -->
+                        </tr>
+                    </thead>
+                    <tbody id="table-body">
+                        <!-- Rows go here -->
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    </div>
+
+    <script>
+        const nums = [3, 1, 5, 8];
+        const extendedNums = [1, ...nums, 1];
+        const n = extendedNums.length;
+        const dp = Array(n).fill(0).map(() => Array(n).fill(0));
+        
+        let currentLen = 1;
+        let currentI = 1;
+        let isDone = false;
+
+        function init() {
+            const container = document.getElementById('balloon-container');
+            container.innerHTML = '';
+            nums.forEach((val, idx) => {
+                const colors = ['bg-red-400', 'bg-yellow-400', 'bg-green-400', 'bg-purple-400'];
+                container.innerHTML += `
+                    <div id="balloon-${idx + 1}" class="flex flex-col items-center floating">
+                        <div class="balloon w-16 h-20 ${colors[idx % 4]} rounded-t-full rounded-b-lg shadow-lg flex items-center justify-center font-bold text-white text-xl relative">
+                            ${val}
+                            <div class="absolute -bottom-2 w-1 h-4 bg-slate-400"></div>
+                        </div>
+                        <span class="text-xs mt-4 font-mono">idx: ${idx + 1}</span>
+                    </div>
+                `;
+            });
+
+            // Init Table
+            const header = document.getElementById('table-header');
+            const body = document.getElementById('table-body');
+            header.innerHTML = '<th class="p-2 border bg-slate-100">j \\ i</th>';
+            for (let i = 1; i <= nums.length; i++) {
+                header.innerHTML += `<th class="p-2 border bg-slate-100 w-12 text-center">${i}</th>`;
+            }
+
+            body.innerHTML = '';
+            for (let j = 1; j <= nums.length; j++) {
+                let row = `<tr id="row-${j}"><td class="p-2 border bg-slate-100 font-bold text-center">${j}</td>`;
+                for (let i = 1; i <= nums.length; i++) {
+                    row += `<td id="cell-${i}-${j}" class="p-2 border w-12 h-12 text-center text-sm text-slate-400">0</td>`;
+                }
+                row += '</tr>';
+                body.innerHTML += row;
+            }
+        }
+
+        function nextStep() {
+            if (isDone) return;
+
+            const j = currentI + currentLen - 1;
+            if (j > nums.length) {
+                currentLen++;
+                currentI = 1;
+                if (currentLen > nums.length) {
+                    isDone = true;
+                    document.getElementById('status-text').innerText = "DP Table Complete! The answer is " + dp[1][nums.length];
+                    document.getElementById('stepBtn').disabled = true;
+                    return;
+                }
+                nextStep();
+                return;
+            }
+
+            // Logic to find max for dp[currentI][j]
+            let maxVal = 0;
+            let bestK = -1;
+
+            for (let k = currentI; k <= j; k++) {
+                const val = (dp[currentI][k - 1] || 0) + 
+                            (extendedNums[currentI - 1] * extendedNums[k] * extendedNums[j + 1]) + 
+                            (dp[k + 1][j] || 0);
+                if (val > maxVal) {
+                    maxVal = val;
+                    bestK = k;
+                }
+            }
+
+            dp[currentI][j] = maxVal;
+            updateUI(currentI, j, maxVal, bestK);
+
+            currentI++;
+        }
+
+        function updateUI(i, j, val, k) {
+            // Reset cell highlights
+            document.querySelectorAll('.cell-highlight').forEach(el => el.classList.remove('cell-highlight'));
+            
+            // Highlight current cell
+            const cell = document.getElementById(`cell-${i}-${j}`);
+            cell.innerText = val;
+            cell.classList.add('cell-highlight');
+            cell.classList.remove('text-slate-400');
+            cell.classList.add('text-blue-700', 'font-bold');
+
+            // Visual feedback on balloons
+            document.querySelectorAll('.balloon').forEach(b => b.classList.remove('ring-4', 'ring-blue-400', 'scale-110'));
+            
+            for(let bIdx = i; bIdx <= j; bIdx++) {
+                const b = document.querySelector(`#balloon-${bIdx} .balloon`);
+                if(bIdx === k) {
+                    b.classList.add('ring-4', 'ring-blue-400', 'scale-110');
+                }
+            }
+
+            document.getElementById('status-text').innerHTML = `
+                Calculating <strong>dp[${i}][${j}]</strong> (length ${currentLen}): <br>
+                For this range, bursting balloon <strong>${k}</strong> last gives max coins: 
+                <span class="font-mono text-blue-600">${extendedNums[i-1]} * ${extendedNums[k]} * ${extendedNums[j+1]} + sub-problems = ${val}</span>
+            `;
+        }
+
+        function resetSim() {
+            currentLen = 1;
+            currentI = 1;
+            isDone = false;
+            document.getElementById('stepBtn').disabled = false;
+            document.getElementById('status-text').innerText = "Click 'Next Step' to begin filling the DP table.";
+            for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) dp[r][c] = 0;
+            init();
+        }
+
+        window.onload = init;
+    </script>
+</body>
+</html>

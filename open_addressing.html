@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Hashmap Open Addressing Visualization</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* Custom animations and transitions for the visualization */
+        .slot {
+            transition: all 0.3s ease;
+        }
+        
+        .state-empty {
+            background-color: white;
+            border-color: #d1d5db; /* gray-300 */
+        }
+        
+        .state-occupied {
+            background-color: #dbeafe; /* blue-100 */
+            border-color: #3b82f6; /* blue-500 */
+            color: #1e3a8a; /* blue-900 */
+        }
+        
+        .state-checking {
+            transform: scale(1.1) translateY(-5px);
+            background-color: #fef08a; /* yellow-200 */
+            border-color: #eab308; /* yellow-500 */
+            box-shadow: 0 10px 15px -3px rgba(234, 179, 8, 0.3);
+            z-index: 10;
+        }
+        
+        .state-collision {
+            background-color: #fecaca; /* red-200 */
+            border-color: #ef4444; /* red-500 */
+            animation: shake 0.4s cubic-bezier(.36,.07,.19,.97) both;
+            z-index: 10;
+        }
+        
+        .state-success {
+            transform: scale(1.1);
+            background-color: #bbf7d0; /* green-200 */
+            border-color: #22c55e; /* green-500 */
+            z-index: 10;
+        }
+
+        @keyframes shake {
+            10%, 90% { transform: translate3d(-2px, 0, 0); }
+            20%, 80% { transform: translate3d(4px, 0, 0); }
+            30%, 50%, 70% { transform: translate3d(-6px, 0, 0); }
+            40%, 60% { transform: translate3d(6px, 0, 0); }
+        }
+    </style>
+</head>
+<body class="bg-gray-50 min-h-screen text-gray-800 font-sans p-4 md:p-8 flex flex-col items-center">
+
+    <div class="max-w-5xl w-full">
+        <!-- Header -->
+        <header class="mb-8 text-center">
+            <h1 class="text-3xl md:text-4xl font-bold text-gray-900 mb-2">Hashmap Open Addressing</h1>
+            <p class="text-gray-600">Visualize how collisions are resolved using Linear and Quadratic Probing.</p>
+        </header>
+
+        <!-- Main Content Grid -->
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
+            
+            <!-- Controls Panel -->
+            <div class="bg-white p-6 rounded-xl shadow-sm border border-gray-200 lg:col-span-1 h-fit">
+                <h2 class="text-xl font-semibold mb-4 border-b pb-2">Controls</h2>
+                
+                <div class="space-y-4">
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-1">Key to Insert</label>
+                        <div class="flex gap-2">
+                            <input type="text" id="keyInput" placeholder="e.g., Apple, 42" 
+                                class="flex-1 w-full border border-gray-300 px-3 py-2 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition-shadow"
+                                maxlength="6"
+                                onkeypress="handleKeyPress(event)">
+                            <button id="randomBtn" onclick="generateRandomKey()" class="bg-gray-100 hover:bg-gray-200 text-gray-700 px-3 py-2 rounded-lg transition-colors text-sm" title="Random Key">
+                                🎲
+                            </button>
+                        </div>
+                    </div>
+
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-1">Probing Strategy</label>
+                        <select id="probingMethod" class="w-full border border-gray-300 px-3 py-2 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none bg-white">
+                            <option value="linear">Linear Probing ( + i )</option>
+                            <option value="quadratic">Quadratic Probing ( + i² )</option>
+                        </select>
+                    </div>
+
+                    <div class="pt-2 flex flex-col gap-2">
+                        <button id="insertBtn" onclick="insertKey()" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-medium py-2.5 rounded-lg transition-colors shadow-sm">
+                            Insert Key
+                        </button>
+                        <button id="resetBtn" onclick="resetTable()" class="w-full bg-white hover:bg-gray-50 text-gray-700 border border-gray-300 font-medium py-2.5 rounded-lg transition-colors">
+                            Reset Table
+                        </button>
+                    </div>
+                </div>
+
+                <div class="mt-6 pt-4 border-t border-gray-100">
+                    <h3 class="text-sm font-semibold text-gray-500 mb-2 uppercase tracking-wider">Legend</h3>
+                    <div class="flex flex-col gap-2 text-sm">
+                        <div class="flex items-center gap-2"><div class="w-4 h-4 border border-yellow-500 bg-yellow-200 rounded"></div> Checking / Probing</div>
+                        <div class="flex items-center gap-2"><div class="w-4 h-4 border border-red-500 bg-red-200 rounded"></div> Collision (Occupied)</div>
+                        <div class="flex items-center gap-2"><div class="w-4 h-4 border border-green-500 bg-green-200 rounded"></div> Inserted Successfully</div>
+                        <div class="flex items-center gap-2"><div class="w-4 h-4 border border-blue-500 bg-blue-100 rounded"></div> Occupied Slot</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Visualization Area -->
+            <div class="bg-white p-6 rounded-xl shadow-sm border border-gray-200 lg:col-span-2 flex flex-col">
+                
+                <!-- Status Bar -->
+                <div class="bg-gray-800 text-white rounded-lg p-4 mb-8 font-mono text-sm min-h-[5rem] flex flex-col justify-center shadow-inner relative overflow-hidden">
+                    <div class="absolute top-0 left-0 w-full h-1 bg-gray-700">
+                        <div id="progress" class="h-full bg-blue-400 w-0 transition-all duration-300"></div>
+                    </div>
+                    <div id="statusText" class="break-words">Ready. Enter a key and click Insert.</div>
+                    <div id="formulaText" class="text-blue-300 mt-1 opacity-0 transition-opacity"></div>
+                </div>
+
+                <!-- Hash Table Array -->
+                <div class="flex-1 flex flex-col justify-center">
+                    <div class="flex flex-wrap justify-center gap-2 md:gap-4 relative" id="hashTableContainer">
+                        <!-- Slots will be injected here by JS -->
+                    </div>
+                    <div class="text-center mt-6 text-gray-500 text-sm">
+                        Hash Function: Sum of ASCII values modulo 10
+                    </div>
+                </div>
+
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- State ---
+        const TABLE_SIZE = 10;
+        let hashTable = new Array(TABLE_SIZE).fill(null);
+        let isAnimating = false;
+
+        // --- DOM Elements ---
+        const container = document.getElementById('hashTableContainer');
+        const statusText = document.getElementById('statusText');
+        const formulaText = document.getElementById('formulaText');
+        const keyInput = document.getElementById('keyInput');
+        const insertBtn = document.getElementById('insertBtn');
+        const resetBtn = document.getElementById('resetBtn');
+        const randomBtn = document.getElementById('randomBtn');
+        const methodSelect = document.getElementById('probingMethod');
+        const progress = document.getElementById('progress');
+
+        // --- Initialization ---
+        function initTable() {
+            container.innerHTML = '';
+            for (let i = 0; i < TABLE_SIZE; i++) {
+                const slotWrapper = document.createElement('div');
+                slotWrapper.className = 'flex flex-col items-center';
+
+                const indexLabel = document.createElement('span');
+                indexLabel.className = 'text-xs text-gray-500 font-mono mb-1';
+                indexLabel.innerText = `[${i}]`;
+
+                const slot = document.createElement('div');
+                slot.id = `slot-${i}`;
+                slot.className = 'slot state-empty w-16 h-16 md:w-20 md:h-20 border-2 rounded-xl flex items-center justify-center text-lg md:text-xl font-bold break-all p-1 text-center relative bg-white';
+                
+                slotWrapper.appendChild(indexLabel);
+                slotWrapper.appendChild(slot);
+                container.appendChild(slotWrapper);
+            }
+        }
+
+        // --- Core Functions ---
+        
+        // Simple hash function: sum of ascii values % TABLE_SIZE
+        function getHash(key) {
+            let sum = 0;
+            const strKey = String(key);
+            for (let i = 0; i < strKey.length; i++) {
+                sum += strKey.charCodeAt(i);
+            }
+            return sum % TABLE_SIZE;
+        }
+
+        // Helper for animations
+        const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
+
+        function setControlsState(disabled) {
+            isAnimating = disabled;
+            keyInput.disabled = disabled;
+            insertBtn.disabled = disabled;
+            resetBtn.disabled = disabled;
+            randomBtn.disabled = disabled;
+            methodSelect.disabled = disabled;
+            insertBtn.classList.toggle('opacity-50', disabled);
+            insertBtn.classList.toggle('cursor-not-allowed', disabled);
+        }
+
+        function updateStatus(main, formula = "") {
+            statusText.innerHTML = main;
+            if (formula) {
+                formulaText.innerHTML = formula;
+                formulaText.style.opacity = '1';
+            } else {
+                formulaText.style.opacity = '0';
+            }
+        }
+
+        function resetSlotClasses() {
+            for (let i = 0; i < TABLE_SIZE; i++) {
+                const el = document.getElementById(`slot-${i}`);
+                el.classList.remove('state-checking', 'state-collision', 'state-success');
+                if (hashTable[i] !== null) {
+                    el.classList.add('state-occupied');
+                } else {
+                    el.classList.add('state-empty');
+                }
+            }
+        }
+
+        // Generate a random 3-letter string or a 2-digit number
+        function generateRandomKey() {
+            if (isAnimating) return;
+            const types = ['num', 'str'];
+            const type = types[Math.floor(Math.random() * types.length)];
+            
+            if (type === 'num') {
+                keyInput.value = Math.floor(Math.random() * 100);
+            } else {
+                const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+                let result = '';
+                for (let i = 0; i < 3; i++) {
+                    result += chars.charAt(Math.floor(Math.random() * chars.length));
+                }
+                keyInput.value = result;
+            }
+        }
+
+        function handleKeyPress(e) {
+            if (e.key === 'Enter') {
+                insertKey();
+            }
+        }
+
+        async function insertKey() {
+            const key = keyInput.value.trim();
+            if (!key) {
+                updateStatus("⚠️ Please enter a key to insert.");
+                return;
+            }
+
+            // Check if table is full
+            if (hashTable.every(slot => slot !== null)) {
+                updateStatus("🛑 Hash Table is FULL!", "Cannot insert any more elements. Please reset.");
+                return;
+            }
+
+            setControlsState(true);
+            resetSlotClasses();
+            
+            const method = methodSelect.value;
+            const baseHash = getHash(key);
+            
+            progress.style.width = '10%';
+            updateStatus(`> Hashing key '${key}'...`, `Sum of ASCII values % ${TABLE_SIZE} = <span class="text-yellow-300 font-bold">${baseHash}</span>`);
+            await sleep(1500);
+
+            let inserted = false;
+            let i = 0;
+            
+            // Limit iterations to prevent infinite loops in quadratic probing
+            const maxIterations = TABLE_SIZE * 2; 
+
+            while (i < maxIterations && !inserted) {
+                // Calculate next index based on probing method
+                let offset = 0;
+                let offsetText = "";
+
+                if (method === 'linear') {
+                    offset = i;
+                    offsetText = `i = ${i}`;
+                } else if (method === 'quadratic') {
+                    offset = i * i;
+                    offsetText = `i² = ${i}² = ${offset}`;
+                }
+
+                const currentIndex = (baseHash + offset) % TABLE_SIZE;
+                
+                // Progress bar update
+                progress.style.width = `${Math.min(10, i + 1) * 10}%`;
+
+                // Update UI: Checking
+                updateStatus(
+                    `> Step ${i+1}: Checking index [${currentIndex}]...`, 
+                    `Formula: (${baseHash} + ${offsetText}) % ${TABLE_SIZE} = <span class="text-yellow-300 font-bold">${currentIndex}</span>`
+                );
+                
+                const slotEl = document.getElementById(`slot-${currentIndex}`);
+                slotEl.className = 'slot state-checking w-16 h-16 md:w-20 md:h-20 border-2 rounded-xl flex items-center justify-center text-lg md:text-xl font-bold break-all p-1 text-center relative';
+                
+                await sleep(1200);
+
+                if (hashTable[currentIndex] === null) {
+                    // Empty slot found! Insert it.
+                    updateStatus(`✅ Success! Inserted '${key}' at index [${currentIndex}]`, "");
+                    hashTable[currentIndex] = key;
+                    
+                    slotEl.innerText = key;
+                    slotEl.className = 'slot state-success w-16 h-16 md:w-20 md:h-20 border-2 rounded-xl flex items-center justify-center text-lg md:text-xl font-bold break-all p-1 text-center relative text-green-900';
+                    
+                    progress.style.width = '100%';
+                    inserted = true;
+                    keyInput.value = ''; // clear input on success
+                    await sleep(1000);
+                    
+                    // Settle into occupied state
+                    slotEl.className = 'slot state-occupied w-16 h-16 md:w-20 md:h-20 border-2 rounded-xl flex items-center justify-center text-lg md:text-xl font-bold break-all p-1 text-center relative';
+                } else {
+                    // Collision!
+                    updateStatus(`💥 Collision at index [${currentIndex}]!`, `Slot is already occupied by '${hashTable[currentIndex]}'. Probing forward...`);
+                    
+                    slotEl.className = 'slot state-collision w-16 h-16 md:w-20 md:h-20 border-2 rounded-xl flex items-center justify-center text-lg md:text-xl font-bold break-all p-1 text-center relative text-red-900';
+                    
+                    await sleep(1500);
+                    
+                    // Revert to occupied look before next iteration
+                    slotEl.className = 'slot state-occupied w-16 h-16 md:w-20 md:h-20 border-2 rounded-xl flex items-center justify-center text-lg md:text-xl font-bold break-all p-1 text-center relative';
+                    i++;
+                }
+            }
+
+            if (!inserted) {
+                updateStatus(`❌ Insertion Failed.`, `Probed ${maxIterations} times but couldn't find an empty slot. (Quadratic probing isn't guaranteed to find empty slots for all table sizes).`);
+                progress.style.width = '100%';
+                progress.classList.replace('bg-blue-400', 'bg-red-500');
+                await sleep(2000);
+                progress.classList.replace('bg-red-500', 'bg-blue-400');
+            }
+
+            progress.style.width = '0%';
+            setControlsState(false);
+            keyInput.focus();
+        }
+
+        function resetTable() {
+            if (isAnimating) return;
+            hashTable = new Array(TABLE_SIZE).fill(null);
+            initTable();
+            updateStatus("Table reset. Ready for new insertions.", "");
+            keyInput.value = '';
+            keyInput.focus();
+            progress.style.width = '0%';
+        }
+
+        // Start
+        initTable();
+
+    </script>
+</body>
+</html>

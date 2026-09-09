@@ -1,0 +1,698 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Mixture of Experts (MoE) Visualization</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
+        
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #0f172a;
+            color: #f8fafc;
+            overflow-x: hidden;
+        }
+
+        .glass-panel {
+            background: rgba(30, 41, 59, 0.7);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        .node {
+            transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
+            box-shadow: 0 0 0 rgba(0,0,0,0);
+        }
+
+        .node.active {
+            transform: scale(1.05);
+        }
+
+        .node-input.active { box-shadow: 0 0 20px rgba(56, 189, 248, 0.6); border-color: rgba(56, 189, 248, 1); }
+        .node-router.active { box-shadow: 0 0 25px rgba(168, 85, 247, 0.8); border-color: rgba(168, 85, 247, 1); }
+        .node-expert.active { box-shadow: 0 0 20px rgba(34, 197, 94, 0.6); border-color: rgba(34, 197, 94, 1); }
+        .node-output.active { box-shadow: 0 0 20px rgba(249, 115, 22, 0.6); border-color: rgba(249, 115, 22, 1); }
+
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar { width: 8px; }
+        ::-webkit-scrollbar-track { background: #0f172a; }
+        ::-webkit-scrollbar-thumb { background: #334155; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #475569; }
+
+        .stat-bar-container {
+            width: 100%;
+            background-color: #1e293b;
+            border-radius: 9999px;
+            height: 8px;
+            overflow: hidden;
+            margin-top: 4px;
+        }
+        
+        .stat-bar-fill {
+            height: 100%;
+            transition: width 0.5s ease-in-out, background-color 0.5s ease;
+        }
+
+        /* Custom Range Slider */
+        input[type=range] {
+            -webkit-appearance: none;
+            width: 100%;
+            background: transparent;
+        }
+        input[type=range]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            height: 16px;
+            width: 16px;
+            border-radius: 50%;
+            background: #06b6d4;
+            cursor: pointer;
+            margin-top: -4px;
+            box-shadow: 0 0 10px rgba(6, 182, 212, 0.5);
+        }
+        input[type=range]::-webkit-slider-runnable-track {
+            width: 100%;
+            height: 8px;
+            cursor: pointer;
+            background: #334155;
+            border-radius: 4px;
+        }
+        input[type=range]:disabled::-webkit-slider-thumb {
+            background: #64748b;
+            box-shadow: none;
+            cursor: not-allowed;
+        }
+    </style>
+</head>
+<body class="flex flex-col md:flex-row h-screen">
+
+    <!-- Sidebar / Controls -->
+    <aside class="w-full md:w-80 h-auto md:h-full glass-panel flex flex-col z-20 border-r border-slate-700 shadow-2xl overflow-y-auto shrink-0">
+        <div class="p-6 flex flex-col gap-6">
+            <div>
+                <h1 class="text-2xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-cyan-400 to-purple-500 mb-2">Mixture of Experts</h1>
+                <p class="text-sm text-slate-400">Interactive architecture visualization</p>
+            </div>
+
+            <!-- Mode & Configuration -->
+            <div class="space-y-3">
+                <h2 class="text-xs uppercase tracking-wider text-slate-500 font-semibold">Simulation Mode</h2>
+                <div class="flex bg-slate-800 rounded-lg p-1 border border-slate-700">
+                    <button id="btn-moe" class="flex-1 py-2 text-sm font-medium rounded-md bg-purple-600 text-white shadow-lg transition-colors">Sparse MoE</button>
+                    <button id="btn-dense" class="flex-1 py-2 text-sm font-medium rounded-md text-slate-400 hover:text-white transition-colors">Dense (Standard)</button>
+                </div>
+                <p id="mode-desc" class="text-xs text-slate-400 mt-2 min-h-[40px]">
+                    <strong>Sparse MoE:</strong> A Router selects only the top 2 experts for each input token.
+                </p>
+
+                <!-- Slider for Expert Routing (Top-K) -->
+                <div class="space-y-2 mt-4 transition-opacity duration-300" id="expert-slider-container">
+                    <div class="flex justify-between text-xs text-slate-300">
+                        <label for="expert-slider">Active Experts (Top-K)</label>
+                        <span id="expert-slider-val" class="text-cyan-400 font-bold">2</span>
+                    </div>
+                    <input type="range" id="expert-slider" min="1" max="4" value="2" class="w-full">
+                </div>
+            </div>
+
+            <!-- Controls -->
+            <div class="space-y-3 pt-4 border-t border-slate-700">
+                <h2 class="text-xs uppercase tracking-wider text-slate-500 font-semibold">Controls</h2>
+                <button id="btn-send" class="w-full py-3 bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 rounded-lg font-bold shadow-[0_0_15px_rgba(6,182,212,0.4)] transition-all transform hover:scale-[1.02] active:scale-95">
+                    Send Token
+                </button>
+                <div class="flex items-center justify-between pt-2">
+                    <span class="text-sm text-slate-300">Auto-play</span>
+                    <label class="relative inline-flex items-center cursor-pointer">
+                        <input type="checkbox" id="toggle-autoplay" class="sr-only peer">
+                        <div class="w-11 h-6 bg-slate-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-cyan-500"></div>
+                    </label>
+                </div>
+            </div>
+
+            <!-- Live Metrics -->
+            <div class="space-y-4 pt-4 border-t border-slate-700">
+                <h2 class="text-xs uppercase tracking-wider text-slate-500 font-semibold">Live Metrics</h2>
+                <div>
+                    <div class="flex justify-between text-xs mb-1">
+                        <span class="text-slate-300">Active Parameters / Token</span>
+                        <span id="stat-params" class="font-bold text-purple-400">50%</span>
+                    </div>
+                    <div class="stat-bar-container">
+                        <div id="stat-bar-params" class="stat-bar-fill bg-purple-500" style="width: 50%"></div>
+                    </div>
+                </div>
+                <div>
+                    <div class="flex justify-between text-xs mb-1">
+                        <span class="text-slate-300">Compute Efficiency</span>
+                        <span id="stat-efficiency" class="font-bold text-emerald-400">High (Sparse)</span>
+                    </div>
+                    <div class="stat-bar-container">
+                        <div id="stat-bar-efficiency" class="stat-bar-fill bg-emerald-500" style="width: 80%"></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Real World Usage Info -->
+            <div class="space-y-3 pt-4 border-t border-slate-700 mt-auto">
+                <h2 class="text-xs uppercase tracking-wider text-slate-500 font-semibold">Real-World Usage</h2>
+                <div class="flex flex-wrap gap-2">
+                    <span class="px-2 py-1 text-[10px] rounded-md bg-slate-800 text-slate-300 border border-slate-700 font-medium">GPT-4</span>
+                    <span class="px-2 py-1 text-[10px] rounded-md bg-slate-800 text-slate-300 border border-slate-700 font-medium">Mixtral 8x7B</span>
+                    <span class="px-2 py-1 text-[10px] rounded-md bg-slate-800 text-slate-300 border border-slate-700 font-medium">Gemini 1.5</span>
+                    <span class="px-2 py-1 text-[10px] rounded-md bg-slate-800 text-slate-300 border border-slate-700 font-medium">Grok-1</span>
+                </div>
+                <p class="text-xs text-slate-400 mt-2">
+                    Modern LLMs use Mixture of Experts to scale up to over a trillion parameters while keeping inference costs and speeds comparable to much smaller dense models.
+                </p>
+            </div>
+        </div>
+    </aside>
+
+    <!-- Main Visualization Area -->
+    <main class="flex-1 relative flex items-center justify-center p-4 md:p-10 overflow-hidden bg-[radial-gradient(ellipse_at_center,_var(--tw-gradient-stops))] from-slate-800 via-slate-900 to-slate-950">
+        
+        <!-- Canvas overlay for drawing curves and animated particles -->
+        <canvas id="viz-canvas" class="absolute inset-0 w-full h-full pointer-events-none z-10"></canvas>
+
+        <!-- DOM Nodes container -->
+        <div class="w-full max-w-6xl h-full max-h-[800px] flex items-center justify-between relative z-20 flex-col md:flex-row gap-8 md:gap-4 p-8">
+            
+            <!-- Input -->
+            <div class="flex flex-col items-center flex-1 z-20 w-full">
+                <div class="text-xs uppercase tracking-widest text-slate-400 mb-4 font-bold">Data Stream</div>
+                <div id="node-input" class="node node-input w-24 h-24 rounded-2xl bg-slate-800 border-2 border-slate-600 flex items-center justify-center flex-col gap-2 relative">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-cyan-400"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>
+                    <span class="text-sm font-medium">Input</span>
+                </div>
+            </div>
+
+            <!-- Router -->
+            <div class="flex flex-col items-center flex-1 z-20 w-full">
+                <div class="text-xs uppercase tracking-widest text-slate-400 mb-4 font-bold text-center">Gating Network</div>
+                <div id="node-router" class="node node-router w-28 h-28 rounded-full bg-slate-800 border-2 border-slate-600 flex items-center justify-center flex-col gap-2 relative z-20">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-purple-400"><circle cx="12" cy="12" r="10"></circle><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"></path><path d="M2 12h20"></path></svg>
+                    <span class="text-sm font-bold">Router</span>
+                </div>
+            </div>
+
+            <!-- Experts -->
+            <div class="flex flex-col items-center flex-[1.5] z-20 w-full">
+                <div class="text-xs uppercase tracking-widest text-slate-400 mb-4 font-bold text-center">Experts (FFN Layers)</div>
+                <div class="flex md:flex-col flex-row gap-4 w-full justify-center md:items-center flex-wrap">
+                    <div id="expert-0" class="node node-expert w-32 h-16 rounded-lg bg-slate-800 border-2 border-slate-600 flex items-center justify-center gap-2">
+                        <div class="w-2 h-2 rounded-full bg-emerald-500/50 indicator"></div>
+                        <span class="text-sm font-medium text-slate-300">Expert 1</span>
+                    </div>
+                    <div id="expert-1" class="node node-expert w-32 h-16 rounded-lg bg-slate-800 border-2 border-slate-600 flex items-center justify-center gap-2">
+                        <div class="w-2 h-2 rounded-full bg-emerald-500/50 indicator"></div>
+                        <span class="text-sm font-medium text-slate-300">Expert 2</span>
+                    </div>
+                    <div id="expert-2" class="node node-expert w-32 h-16 rounded-lg bg-slate-800 border-2 border-slate-600 flex items-center justify-center gap-2">
+                        <div class="w-2 h-2 rounded-full bg-emerald-500/50 indicator"></div>
+                        <span class="text-sm font-medium text-slate-300">Expert 3</span>
+                    </div>
+                    <div id="expert-3" class="node node-expert w-32 h-16 rounded-lg bg-slate-800 border-2 border-slate-600 flex items-center justify-center gap-2">
+                        <div class="w-2 h-2 rounded-full bg-emerald-500/50 indicator"></div>
+                        <span class="text-sm font-medium text-slate-300">Expert 4</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Output -->
+            <div class="flex flex-col items-center flex-1 z-20 w-full">
+                <div class="text-xs uppercase tracking-widest text-slate-400 mb-4 font-bold text-center">Combined Result</div>
+                <div id="node-output" class="node node-output w-24 h-24 rounded-2xl bg-slate-800 border-2 border-slate-600 flex items-center justify-center flex-col gap-2 relative z-20">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-orange-400"><polygon points="12 2 2 7 12 12 22 7 12 2"></polygon><polyline points="2 17 12 22 22 17"></polyline><polyline points="2 12 12 17 22 12"></polyline></svg>
+                    <span class="text-sm font-medium">Output</span>
+                </div>
+            </div>
+
+        </div>
+    </main>
+
+    <script>
+        // DOM Elements
+        const canvas = document.getElementById('viz-canvas');
+        const ctx = canvas.getContext('2d');
+        const domNodes = {
+            input: document.getElementById('node-input'),
+            router: document.getElementById('node-router'),
+            experts: [
+                document.getElementById('expert-0'),
+                document.getElementById('expert-1'),
+                document.getElementById('expert-2'),
+                document.getElementById('expert-3')
+            ],
+            output: document.getElementById('node-output')
+        };
+        const btnMoe = document.getElementById('btn-moe');
+        const btnDense = document.getElementById('btn-dense');
+        const btnSend = document.getElementById('btn-send');
+        const toggleAutoplay = document.getElementById('toggle-autoplay');
+        const modeDesc = document.getElementById('mode-desc');
+        const expertSlider = document.getElementById('expert-slider');
+        const expertSliderVal = document.getElementById('expert-slider-val');
+        const expertSliderContainer = document.getElementById('expert-slider-container');
+        
+        const statParams = document.getElementById('stat-params');
+        const statBarParams = document.getElementById('stat-bar-params');
+        const statEfficiency = document.getElementById('stat-efficiency');
+        const statBarEfficiency = document.getElementById('stat-bar-efficiency');
+
+        // State
+        let mode = 'moe'; // 'moe' or 'dense'
+        let positions = {};
+        let signals = [];
+        let autoPlayInterval = null;
+        let isInitialized = false;
+
+        // Configuration
+        const config = {
+            numExpertsToRoute: 2,
+            colors: {
+                line: 'rgba(148, 163, 184, 0.15)',
+                lineActiveMoe: 'rgba(168, 85, 247, 0.5)',
+                lineActiveDense: 'rgba(239, 68, 68, 0.4)',
+                particleInput: '#38bdf8', // Cyan
+                particleRouter: '#a855f7', // Purple
+                particleExpert: '#22c55e', // Emerald
+                particleOutput: '#f97316', // Orange
+                particleDense: '#ef4444'   // Solid Red for dense mode
+            },
+            speeds: {
+                travel: 0.015, // Speed of particles along lines
+                process: 0.03  // Speed of processing inside nodes
+            }
+        };
+
+        // Core Initialization - Robust execution regardless of environment
+        function init() {
+            if (isInitialized) return;
+            isInitialized = true;
+
+            setupEventListeners();
+            
+            // Set canvas up for High DPI screens
+            resize();
+            
+            window.addEventListener('resize', () => {
+                resize();
+                setTimeout(updatePositions, 150); // Catch reflows after resize
+            });
+            
+            // Allow DOM to settle before calculating precise element bounds
+            setTimeout(updatePositions, 100); 
+
+            requestAnimationFrame(animate);
+            updateStatsUI();
+        }
+
+        // Setup UI Event Listeners
+        function setupEventListeners() {
+            btnMoe.addEventListener('click', () => setMode('moe'));
+            btnDense.addEventListener('click', () => setMode('dense'));
+            btnSend.addEventListener('click', () => spawnSignal());
+            
+            expertSlider.addEventListener('input', (e) => {
+                config.numExpertsToRoute = parseInt(e.target.value);
+                expertSliderVal.innerText = config.numExpertsToRoute;
+                updateStatsUI();
+            });
+            
+            toggleAutoplay.addEventListener('change', (e) => {
+                if (e.target.checked) {
+                    spawnSignal(); 
+                    autoPlayInterval = setInterval(() => {
+                        if (signals.length < 3) spawnSignal();
+                    }, 1500);
+                } else {
+                    clearInterval(autoPlayInterval);
+                }
+            });
+        }
+
+        function setMode(newMode) {
+            mode = newMode;
+            if (mode === 'moe') {
+                btnMoe.className = 'flex-1 py-2 text-sm font-medium rounded-md bg-purple-600 text-white shadow-lg transition-colors';
+                btnDense.className = 'flex-1 py-2 text-sm font-medium rounded-md text-slate-400 hover:text-white transition-colors';
+            } else {
+                btnDense.className = 'flex-1 py-2 text-sm font-medium rounded-md bg-red-600 text-white shadow-lg transition-colors';
+                btnMoe.className = 'flex-1 py-2 text-sm font-medium rounded-md text-slate-400 hover:text-white transition-colors';
+            }
+            updateStatsUI();
+        }
+
+        function updateStatsUI() {
+            if (mode === 'moe') {
+                const k = config.numExpertsToRoute;
+                const percent = (k / 4) * 100;
+                
+                statParams.innerText = `${percent}%`;
+                statParams.className = 'font-bold text-purple-400';
+                statBarParams.style.width = `${percent}%`;
+                statBarParams.className = 'stat-bar-fill bg-purple-500';
+                
+                // Efficiency Logic based on slider
+                if (k <= 2) {
+                    statEfficiency.innerText = k === 1 ? 'Very High (Sparse)' : 'High (Sparse)';
+                    statEfficiency.className = 'font-bold text-emerald-400';
+                    statBarEfficiency.style.width = k === 1 ? '95%' : '80%';
+                    statBarEfficiency.className = 'stat-bar-fill bg-emerald-500';
+                } else if (k === 3) {
+                    statEfficiency.innerText = 'Medium (Sparse)';
+                    statEfficiency.className = 'font-bold text-yellow-400';
+                    statBarEfficiency.style.width = '50%';
+                    statBarEfficiency.className = 'stat-bar-fill bg-yellow-500';
+                } else {
+                    statEfficiency.innerText = 'Low (Sparse)';
+                    statEfficiency.className = 'font-bold text-orange-400';
+                    statBarEfficiency.style.width = '30%';
+                    statBarEfficiency.className = 'stat-bar-fill bg-orange-500';
+                }
+
+                modeDesc.innerHTML = `<strong>Sparse MoE:</strong> Router selects top <strong>${k}</strong> expert${k > 1 ? 's' : ''} for each token. Efficient and scalable.`;
+                
+                expertSlider.disabled = false;
+                expertSliderContainer.style.opacity = '1';
+                
+            } else {
+                // Dense Mode locks slider
+                statParams.innerText = '100%';
+                statParams.className = 'font-bold text-red-400';
+                statBarParams.style.width = '100%';
+                statBarParams.className = 'stat-bar-fill bg-red-500';
+                
+                statEfficiency.innerText = 'Low (Dense)';
+                statEfficiency.className = 'font-bold text-orange-400';
+                statBarEfficiency.style.width = '30%';
+                statBarEfficiency.className = 'stat-bar-fill bg-orange-500';
+
+                modeDesc.innerHTML = '<strong>Dense Model:</strong> Every input is processed by ALL parameters in the network. Computationally expensive.';
+                
+                expertSlider.disabled = true;
+                expertSliderContainer.style.opacity = '0.4';
+            }
+        }
+
+        // Handle Canvas Resize (includes High DPI resolution fix)
+        function resize() {
+            const container = canvas.parentElement;
+            const rect = container.getBoundingClientRect();
+            
+            // Adjust for retina screens so it doesn't look blurry
+            const dpr = window.devicePixelRatio || 1;
+            canvas.width = rect.width * dpr;
+            canvas.height = rect.height * dpr;
+            
+            ctx.scale(dpr, dpr);
+            
+            // Set CSS size to match container perfectly
+            canvas.style.width = `${rect.width}px`;
+            canvas.style.height = `${rect.height}px`;
+
+            updatePositions();
+        }
+
+        // Getting reliable coordinate mapping between Flex DOM layout and Canvas Absolute Layout
+        function getCenter(element) {
+            // Prevent jitter: if the node is currently scaled up by the active class, 
+            // calculating its bounds will shift the lines. Temporarily remove it.
+            const wasActive = element.classList.contains('active');
+            if (wasActive) element.classList.remove('active');
+
+            const rect = element.getBoundingClientRect();
+            const canvasRect = canvas.getBoundingClientRect();
+            
+            if (wasActive) element.classList.add('active');
+            
+            // Adjust bounds relative to the canvas 0,0 top-left coordinate
+            const x = rect.left - canvasRect.left;
+            const y = rect.top - canvasRect.top;
+            
+            return {
+                cx: x + rect.width / 2, // Center X
+                cy: y + rect.height / 2, // Center Y
+                left: x,
+                right: x + rect.width,
+                top: y,
+                bottom: y + rect.height,
+            };
+        }
+
+        function updatePositions() {
+            const rInput = getCenter(domNodes.input);
+            const rRouter = getCenter(domNodes.router);
+            const rExperts = domNodes.experts.map(getCenter);
+            const rOutput = getCenter(domNodes.output);
+            
+            // Auto-detect layout orientation. If inputs are stacked, it's vertical flow
+            const isVerticalLayout = Math.abs(rRouter.cy - rInput.cy) > Math.abs(rRouter.cx - rInput.cx);
+
+            positions = {
+                input: rInput,
+                router: rRouter,
+                experts: rExperts,
+                output: rOutput
+            };
+            
+            // Dynamically assign attach points based on Flexbox arrangement
+            if (isVerticalLayout) {
+                positions.input.out = { x: rInput.cx, y: rInput.bottom };
+                positions.router.in = { x: rRouter.cx, y: rRouter.top };
+                positions.router.out = { x: rRouter.cx, y: rRouter.bottom };
+                positions.experts.forEach(exp => {
+                    exp.in = { x: exp.cx, y: exp.top };
+                    exp.out = { x: exp.cx, y: exp.bottom };
+                });
+                positions.output.in = { x: rOutput.cx, y: rOutput.top };
+            } else {
+                positions.input.out = { x: rInput.right, y: rInput.cy };
+                positions.router.in = { x: rRouter.left, y: rRouter.cy };
+                positions.router.out = { x: rRouter.right, y: rRouter.cy };
+                positions.experts.forEach(exp => {
+                    exp.in = { x: exp.left, y: exp.cy };
+                    exp.out = { x: exp.right, y: exp.cy };
+                });
+                positions.output.in = { x: rOutput.left, y: rOutput.cy };
+            }
+        }
+
+        // Logic
+        function getRandomExperts(count) {
+            const indices = [0, 1, 2, 3];
+            for (let i = indices.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [indices[i], indices[j]] = [indices[j], indices[i]];
+            }
+            return indices.slice(0, count);
+        }
+
+        function spawnSignal() {
+            const selectedExperts = mode === 'moe' 
+                ? getRandomExperts(config.numExpertsToRoute) 
+                : [0, 1, 2, 3]; // Dense uses all
+            
+            signals.push({
+                stage: 0, 
+                progress: 0,
+                experts: selectedExperts,
+                color: mode === 'moe' ? config.colors.particleRouter : config.colors.particleDense
+            });
+            
+            domNodes.input.classList.add('active');
+            setTimeout(() => domNodes.input.classList.remove('active'), 300);
+        }
+
+        // Drawing Utilities
+        function getBezierXY(t, sx, sy, cp1x, cp1y, cp2x, cp2y, ex, ey) {
+            return {
+                x: Math.pow(1-t,3) * sx + 3 * t * Math.pow(1-t,2) * cp1x + 3 * t * t * (1-t) * cp2x + Math.pow(t,3) * ex,
+                y: Math.pow(1-t,3) * sy + 3 * t * Math.pow(1-t,2) * cp1y + 3 * t * t * (1-t) * cp2y + Math.pow(t,3) * ey
+            };
+        }
+
+        function drawCurve(start, end, progress = 0, particleColor = null, isActiveLine = false) {
+            if (!start || !end) return; // Guard clause before positions are properly computed
+
+            const dx = end.x - start.x;
+            const dy = end.y - start.y;
+            
+            let cp1, cp2;
+            
+            // Dynamically calculate smooth S-Curve depending on layout relative positioning
+            if (Math.abs(dx) > Math.abs(dy)) {
+                // Dominantly horizontal layout
+                cp1 = { x: start.x + dx * 0.5, y: start.y };
+                cp2 = { x: end.x - dx * 0.5, y: end.y };
+            } else {
+                // Dominantly vertical layout
+                cp1 = { x: start.x, y: start.y + dy * 0.5 };
+                cp2 = { x: end.x, y: end.y - dy * 0.5 };
+            }
+
+            // Draw base connecting line
+            ctx.beginPath();
+            ctx.moveTo(start.x, start.y);
+            ctx.bezierCurveTo(cp1.x, cp1.y, cp2.x, cp2.y, end.x, end.y);
+            ctx.strokeStyle = isActiveLine ? (mode === 'moe' ? config.colors.lineActiveMoe : config.colors.lineActiveDense) : config.colors.line;
+            ctx.lineWidth = isActiveLine ? 2.5 : 1.5;
+            ctx.stroke();
+
+            // Draw the moving particle if applicable
+            if (particleColor && progress > 0 && progress < 1) {
+                const pos = getBezierXY(progress, start.x, start.y, cp1.x, cp1.y, cp2.x, cp2.y, end.x, end.y);
+                
+                // Add Glow to particle
+                ctx.shadowBlur = 12;
+                ctx.shadowColor = particleColor;
+                ctx.fillStyle = particleColor;
+                
+                ctx.beginPath();
+                ctx.arc(pos.x, pos.y, 5, 0, Math.PI * 2);
+                ctx.fill();
+                
+                ctx.shadowBlur = 0; // Reset
+            }
+        }
+
+        function triggerNodeGlow(nodeElement, colorClass) {
+            nodeElement.classList.add('active');
+            
+            // Check if it's an expert to light up its indicator dot
+            const indicator = nodeElement.querySelector('.indicator');
+            if (indicator) {
+                indicator.style.backgroundColor = colorClass === 'red' ? '#ef4444' : '#22c55e';
+                indicator.style.boxShadow = `0 0 10px ${colorClass === 'red' ? '#ef4444' : '#22c55e'}`;
+            }
+
+            setTimeout(() => {
+                nodeElement.classList.remove('active');
+                if (indicator) {
+                    indicator.style.backgroundColor = 'rgba(16, 185, 129, 0.5)';
+                    indicator.style.boxShadow = 'none';
+                }
+            }, 300);
+        }
+
+        // Main Animation Loop
+        function animate() {
+            // Get raw DOM width (ignoring DPI scale factor) to clear correctly
+            const rect = canvas.parentElement.getBoundingClientRect();
+            ctx.clearRect(0, 0, rect.width, rect.height);
+            
+            // Ensure positions are available
+            if (!positions.input || !positions.router) {
+                requestAnimationFrame(animate);
+                return;
+            }
+
+            // Determine globally active connections for glowing paths based on active signals
+            let activeConnections = {
+                toRouter: false,
+                routerToExpert: [false, false, false, false],
+                expertToOutput: [false, false, false, false]
+            };
+
+            signals.forEach(sig => {
+                if (sig.stage === 0) activeConnections.toRouter = true;
+                if (sig.stage === 2 || sig.stage === 3) {
+                    sig.experts.forEach(e => activeConnections.routerToExpert[e] = true);
+                }
+                if (sig.stage === 4) {
+                    sig.experts.forEach(e => activeConnections.expertToOutput[e] = true);
+                }
+            });
+
+            // Draw background structural lines
+            drawCurve(positions.input.out, positions.router.in, 0, null, activeConnections.toRouter);
+            
+            positions.experts.forEach((expert, i) => {
+                drawCurve(positions.router.out, expert.in, 0, null, activeConnections.routerToExpert[i]);
+                drawCurve(expert.out, positions.output.in, 0, null, activeConnections.expertToOutput[i]);
+            });
+
+            // Update and draw traveling signals
+            for (let i = signals.length - 1; i >= 0; i--) {
+                const sig = signals[i];
+                
+                if (sig.stage === 0) { // Traveling to Router
+                    sig.progress += config.speeds.travel;
+                    drawCurve(positions.input.out, positions.router.in, sig.progress, config.colors.particleInput, true);
+                    
+                    if (sig.progress >= 1) {
+                        sig.stage = 1;
+                        sig.progress = 0;
+                        triggerNodeGlow(domNodes.router);
+                    }
+                } 
+                else if (sig.stage === 1) { // Router Processing
+                    sig.progress += config.speeds.process;
+                    // Draw a little pulse inside the router
+                    ctx.beginPath();
+                    ctx.arc(positions.router.cx, positions.router.cy, 25 * Math.sin(sig.progress * Math.PI), 0, Math.PI*2);
+                    ctx.fillStyle = `rgba(168, 85, 247, ${0.4 * Math.sin(sig.progress * Math.PI)})`;
+                    ctx.fill();
+
+                    if (sig.progress >= 1) {
+                        sig.stage = 2;
+                        sig.progress = 0;
+                    }
+                }
+                else if (sig.stage === 2) { // Routing to Experts
+                    sig.progress += config.speeds.travel;
+                    sig.experts.forEach(expertIdx => {
+                        drawCurve(positions.router.out, positions.experts[expertIdx].in, sig.progress, sig.color, true);
+                    });
+
+                    if (sig.progress >= 1) {
+                        sig.stage = 3;
+                        sig.progress = 0;
+                        sig.experts.forEach(expertIdx => {
+                            triggerNodeGlow(domNodes.experts[expertIdx], mode === 'dense' ? 'red' : 'green');
+                        });
+                    }
+                }
+                else if (sig.stage === 3) { // Expert Processing
+                    sig.progress += config.speeds.process;
+                    if (sig.progress >= 1) {
+                        sig.stage = 4;
+                        sig.progress = 0;
+                    }
+                }
+                else if (sig.stage === 4) { // Traveling to Output
+                    sig.progress += config.speeds.travel;
+                    sig.experts.forEach(expertIdx => {
+                        drawCurve(positions.experts[expertIdx].out, positions.output.in, sig.progress, config.colors.particleExpert, true);
+                    });
+
+                    if (sig.progress >= 1) {
+                        sig.stage = 5;
+                        sig.progress = 0;
+                        triggerNodeGlow(domNodes.output);
+                    }
+                }
+                else if (sig.stage === 5) { // Output Processing
+                    sig.progress += config.speeds.process;
+                    if (sig.progress >= 1) {
+                        signals.splice(i, 1); // Job done, remove signal
+                    }
+                }
+            }
+
+            requestAnimationFrame(animate);
+        }
+
+        // --- Run initialization reliably across different embed environments ---
+        if (document.readyState === 'complete' || document.readyState === 'interactive') {
+            setTimeout(init, 50);
+        } else {
+            document.addEventListener('DOMContentLoaded', init);
+        }
+        window.addEventListener('load', init);
+
+    </script>
+</body>
+</html>

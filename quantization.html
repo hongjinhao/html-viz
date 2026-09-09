@@ -1,0 +1,782 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>LLM Quantization: INT4 Asymmetric</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* Custom Styles & Animations */
+        @import url('https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;600&family=Inter:wght@300;400;600;700&display=swap');
+
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #0f172a; /* slate-900 */
+            color: #f8fafc; /* slate-50 */
+            overflow-x: hidden;
+        }
+
+        .mono {
+            font-family: 'Fira Code', monospace;
+        }
+
+        .matrix-grid {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 0.5rem;
+            width: fit-content;
+        }
+
+        .cell {
+            width: 4rem;
+            height: 4rem;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border-radius: 0.375rem;
+            font-size: 0.875rem;
+            font-weight: 600;
+            transition: all 0.3s ease;
+            border: 2px solid #334155;
+            background-color: #1e293b;
+            position: relative;
+        }
+
+        .cell.active {
+            transform: scale(1.1);
+            z-index: 10;
+            box-shadow: 0 0 15px rgba(255, 255, 255, 0.2);
+            border-color: #e2e8f0;
+        }
+
+        .cell.highlight-min {
+            border-color: #f43f5e; /* rose-500 */
+            box-shadow: 0 0 20px rgba(244, 63, 94, 0.5);
+            animation: pulse-rose 1.5s infinite;
+        }
+
+        @keyframes pulse-rose {
+            0% { box-shadow: 0 0 0 0 rgba(244, 63, 94, 0.7); }
+            70% { box-shadow: 0 0 0 10px rgba(244, 63, 94, 0); }
+            100% { box-shadow: 0 0 0 0 rgba(244, 63, 94, 0); }
+        }
+
+        .cell.highlight-max {
+            border-color: #0ea5e9; /* sky-500 */
+            box-shadow: 0 0 20px rgba(14, 165, 233, 0.5);
+            animation: pulse-sky 1.5s infinite;
+        }
+
+        @keyframes pulse-sky {
+            0% { box-shadow: 0 0 0 0 rgba(14, 165, 233, 0.7); }
+            70% { box-shadow: 0 0 0 10px rgba(14, 165, 233, 0); }
+            100% { box-shadow: 0 0 0 0 rgba(14, 165, 233, 0); }
+        }
+
+        .math-box {
+            transition: all 0.5s ease;
+            opacity: 0;
+            transform: translateY(20px);
+        }
+
+        .math-box.visible {
+            opacity: 1;
+            transform: translateY(0);
+        }
+
+        .fade-in {
+            animation: fadeIn 0.5s forwards;
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; }
+            to { opacity: 1; }
+        }
+
+        /* Tooltip style for quantization error */
+        .error-tooltip {
+            position: absolute;
+            bottom: -1.5rem;
+            font-size: 0.6rem;
+            color: #ef4444; /* red-500 */
+            opacity: 0;
+            transition: opacity 0.3s;
+            white-space: nowrap;
+            z-index: 20;
+        }
+        
+        .cell:hover .error-tooltip.show {
+            opacity: 1;
+        }
+
+        .memory-bar {
+            height: 2rem;
+            border-radius: 0.25rem;
+            transition: width 1s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+
+        .step-indicator {
+            transition: all 0.3s ease;
+        }
+        .step-indicator.active {
+            background-color: #3b82f6; /* blue-500 */
+            color: white;
+            border-color: #3b82f6;
+        }
+        
+        #particle-canvas {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            z-index: 50;
+        }
+    </style>
+</head>
+<body class="flex flex-col h-screen overflow-hidden">
+    
+    <canvas id="particle-canvas"></canvas>
+
+    <!-- Header -->
+    <header class="bg-slate-800 border-b border-slate-700 p-4 shrink-0 flex justify-between items-center z-10">
+        <div>
+            <h1 class="text-2xl font-bold text-white flex items-center gap-2">
+                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-blue-400"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M7 7h10"/><path d="M7 12h10"/><path d="M7 17h10"/></svg>
+                LLM Quantization Explorer
+            </h1>
+            <p class="text-slate-400 text-sm mt-1">Visualizing INT4 Asymmetric Weight-Only Quantization</p>
+        </div>
+        <div class="flex gap-2">
+            <button id="btn-reset" class="px-3 py-2 bg-slate-700 hover:bg-slate-600 rounded-lg text-sm font-semibold transition-colors flex items-center gap-2">
+                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
+                <span class="hidden sm:inline">Reset</span>
+            </button>
+            <button id="btn-pause" class="hidden px-3 py-2 bg-amber-600 hover:bg-amber-500 rounded-lg text-sm font-semibold text-white transition-colors flex items-center gap-2">
+                <svg id="icon-pause" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="4" width="4" height="16"></rect><rect x="14" y="4" width="4" height="16"></rect></svg>
+                <svg id="icon-resume" class="hidden" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+                <span id="text-pause" class="hidden sm:inline">Pause</span>
+            </button>
+            <button id="btn-next" class="hidden px-3 py-2 bg-slate-600 hover:bg-slate-500 rounded-lg text-sm font-semibold text-white transition-colors flex items-center gap-2">
+                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 4 15 12 5 20 5 4"></polygon><line x1="19" y1="5" x2="19" y2="19"></line></svg>
+                <span class="hidden sm:inline">Step</span>
+            </button>
+            <button id="btn-start" class="px-5 py-2 bg-blue-600 hover:bg-blue-500 rounded-lg text-sm font-semibold text-white shadow-lg shadow-blue-500/30 transition-colors flex items-center gap-2">
+                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+                Start Animation
+            </button>
+        </div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="flex-1 flex flex-col p-6 overflow-y-auto relative z-10">
+        
+        <!-- Steps Tracker -->
+        <div class="flex justify-between max-w-4xl mx-auto w-full mb-8 relative">
+            <div class="absolute top-1/2 left-0 w-full h-0.5 bg-slate-700 -z-10 -translate-y-1/2"></div>
+            
+            <div id="step-1" class="step-indicator w-8 h-8 rounded-full bg-slate-800 border-2 border-slate-600 flex items-center justify-center text-sm font-bold active">1</div>
+            <div id="step-2" class="step-indicator w-8 h-8 rounded-full bg-slate-800 border-2 border-slate-600 flex items-center justify-center text-sm font-bold">2</div>
+            <div id="step-3" class="step-indicator w-8 h-8 rounded-full bg-slate-800 border-2 border-slate-600 flex items-center justify-center text-sm font-bold">3</div>
+            <div id="step-4" class="step-indicator w-8 h-8 rounded-full bg-slate-800 border-2 border-slate-600 flex items-center justify-center text-sm font-bold">4</div>
+            <div id="step-5" class="step-indicator w-8 h-8 rounded-full bg-slate-800 border-2 border-slate-600 flex items-center justify-center text-sm font-bold">5</div>
+        </div>
+
+        <!-- Explanation Panel -->
+        <div id="explanation-panel" class="max-w-4xl mx-auto w-full bg-slate-800/50 border border-slate-700 rounded-xl p-5 mb-8 text-center min-h-[100px] flex items-center justify-center">
+            <p id="explanation-text" class="text-lg text-slate-300">
+                Large Language Models use massive matrices of weights, typically stored in high-precision 16-bit floats (FP16).<br>
+                <span class="text-blue-400 font-semibold">Click 'Start Animation' to see how we compress them to 4-bit integers.</span>
+            </p>
+        </div>
+
+        <!-- Visualization Area -->
+        <div class="flex-1 flex flex-col lg:flex-row items-center justify-center gap-8 lg:gap-16 w-full max-w-6xl mx-auto">
+            
+            <!-- Left: FP16 Matrix -->
+            <div class="flex flex-col items-center">
+                <h3 class="text-lg font-semibold text-slate-300 mb-4 flex items-center gap-2" id="left-matrix-title">
+                    Original Weights (FP16)
+                    <span class="px-2 py-1 bg-slate-700 rounded text-xs text-slate-400 font-mono">16 bits/val</span>
+                </h3>
+                <div id="fp-matrix" class="matrix-grid mono">
+                    <!-- Generated via JS -->
+                </div>
+            </div>
+
+            <!-- Center: Operations -->
+            <div class="flex flex-col items-center justify-center w-full lg:w-64 min-h-[200px]">
+                <div id="math-box" class="math-box bg-slate-800 border border-slate-600 rounded-xl p-4 w-full shadow-2xl relative overflow-hidden">
+                    <!-- Animated overlay -->
+                    <div class="absolute inset-0 bg-gradient-to-r from-transparent via-blue-500/10 to-transparent -translate-x-full animate-[shimmer_2s_infinite]"></div>
+                    
+                    <div class="text-center">
+                        <div class="text-xs text-slate-400 uppercase tracking-widest mb-2 font-semibold">Active Operation</div>
+                        <div id="math-formula" class="text-xl font-bold text-white mono min-h-[3rem] flex items-center justify-center">
+                            Waiting...
+                        </div>
+                        <div id="math-details" class="text-sm text-slate-400 mt-3 h-10">
+                            <!-- Details populated by JS -->
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Quantization Parameters with Tooltip Definitions -->
+                <div id="quant-params" class="mt-4 flex gap-4 opacity-0 transition-opacity duration-500 hidden">
+                    <div class="group relative bg-slate-800 border border-slate-600 rounded-lg px-4 py-2 text-center min-w-[5rem] shadow-lg cursor-help">
+                        <div class="text-[0.65rem] text-slate-400 uppercase tracking-widest font-semibold">Scale (S)</div>
+                        <div class="font-mono text-green-400 font-bold text-sm mt-1" id="param-scale">-</div>
+                        <!-- Scale Tooltip -->
+                        <div class="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 w-48 p-2.5 bg-slate-900 border border-slate-700 rounded-lg text-xs text-slate-300 opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none z-50 shadow-xl">
+                            <strong class="text-white block mb-1">Scaling Factor:</strong> 
+                            The multiplier used to map the compressed INT4 range [0, 15] back into the original floating-point range. Calculated as S = (Max - Min) / 15.
+                        </div>
+                    </div>
+                    <div class="group relative bg-slate-800 border border-slate-600 rounded-lg px-4 py-2 text-center min-w-[5rem] shadow-lg cursor-help">
+                        <div class="text-[0.65rem] text-slate-400 uppercase tracking-widest font-semibold">Zero Pt (Z)</div>
+                        <div class="font-mono text-slate-300 font-bold text-sm mt-1" id="param-zp">-</div>
+                        <!-- Zero Point Tooltip -->
+                        <div class="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 w-48 p-2.5 bg-slate-900 border border-slate-700 rounded-lg text-xs text-slate-300 opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none z-50 shadow-xl">
+                            <strong class="text-white block mb-1">Zero Point:</strong>
+                            The integer value that exactly represents the floating-point value of 0.0. Calculated as Z = round(0 - Min / S).
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Arrow indicating flow -->
+                <div class="text-slate-600 mt-4 animate-pulse hidden lg:block" id="flow-arrow">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
+                </div>
+            </div>
+
+            <!-- Right: INT4 Matrix -->
+            <div class="flex flex-col items-center">
+                <h3 class="text-lg font-semibold text-blue-400 mb-4 flex items-center gap-2">
+                    Quantized Weights (INT4)
+                    <span class="px-2 py-1 bg-blue-900/50 border border-blue-800 rounded text-xs text-blue-300 font-mono">4 bits/val</span>
+                </h3>
+                <div id="int-matrix" class="matrix-grid mono">
+                    <!-- Generated via JS -->
+                </div>
+            </div>
+        </div>
+
+        <!-- Memory Savings Section (Hidden initially) -->
+        <div id="memory-section" class="max-w-4xl mx-auto w-full mt-12 bg-slate-800 rounded-xl p-6 border border-slate-700 hidden opacity-0 transition-opacity duration-1000">
+            <h3 class="text-xl font-bold text-white mb-4 text-center">Memory Footprint Comparison</h3>
+            <div class="space-y-6">
+                <div>
+                    <div class="flex justify-between text-sm mb-1">
+                        <span class="text-slate-400">FP16 (Unquantized)</span>
+                        <span class="font-mono text-slate-300">256 Bits Total</span>
+                    </div>
+                    <div class="w-full bg-slate-900 rounded-full h-6 overflow-hidden border border-slate-700">
+                        <div class="bg-slate-500 h-6 memory-bar" style="width: 100%"></div>
+                    </div>
+                </div>
+                <div>
+                    <div class="flex justify-between text-sm mb-1">
+                        <span class="text-blue-400 font-semibold">INT4 (Quantized)</span>
+                        <span class="font-mono text-blue-400">64 Bits Total (75% Reduction)</span>
+                    </div>
+                    <div class="w-full bg-slate-900 rounded-full h-6 overflow-hidden border border-slate-700">
+                        <div class="bg-blue-500 h-6 memory-bar" id="int4-mem-bar" style="width: 0%"></div>
+                    </div>
+                </div>
+            </div>
+            <p class="text-center text-sm text-slate-400 mt-6">
+                This massive reduction allows huge models (like LLaMA 70B) to run on consumer GPUs with limited VRAM, with minimal loss in generative quality!
+            </p>
+        </div>
+
+    </main>
+
+    <script>
+        // --- Configuration & Data ---
+        const matrixSize = 4;
+        // Seeded raw weights for a 4x4 matrix representing a small slice of an LLM
+        const rawWeights = [
+             0.842, -0.415,  0.112, -0.965,
+            -0.331,  0.552, -0.781,  0.224,
+             0.053, -0.189,  0.950, -0.643,
+            -0.512,  0.315, -0.110,  0.760
+        ];
+
+        let state = {
+            isPlaying: false,
+            isPaused: false,
+            animationId: 0,
+            scale: 0,
+            z: 0,
+            minVal: 0,
+            maxVal: 0,
+            currentResolve: null, // Used for pausing/stepping
+            currentTimer: null    // Used for pausing/stepping
+        };
+
+        // --- DOM Elements ---
+        const fpMatrixEl = document.getElementById('fp-matrix');
+        const intMatrixEl = document.getElementById('int-matrix');
+        const mathBox = document.getElementById('math-box');
+        const mathFormula = document.getElementById('math-formula');
+        const mathDetails = document.getElementById('math-details');
+        const explanationText = document.getElementById('explanation-text');
+        const leftMatrixTitle = document.getElementById('left-matrix-title');
+        const flowArrow = document.getElementById('flow-arrow');
+        const quantParams = document.getElementById('quant-params');
+        const paramScale = document.getElementById('param-scale');
+        const paramZp = document.getElementById('param-zp');
+        const steps = [
+            document.getElementById('step-1'),
+            document.getElementById('step-2'),
+            document.getElementById('step-3'),
+            document.getElementById('step-4'),
+            document.getElementById('step-5')
+        ];
+        const memorySection = document.getElementById('memory-section');
+        const int4MemBar = document.getElementById('int4-mem-bar');
+        
+        // Controls
+        const btnStart = document.getElementById('btn-start');
+        const btnReset = document.getElementById('btn-reset');
+        const btnPause = document.getElementById('btn-pause');
+        const btnNext = document.getElementById('btn-next');
+        const iconPause = document.getElementById('icon-pause');
+        const iconResume = document.getElementById('icon-resume');
+        const textPause = document.getElementById('text-pause');
+
+        const canvas = document.getElementById('particle-canvas');
+        const ctx = canvas.getContext('2d');
+
+        // --- Core Timing/Control Utility ---
+        function syncPoint(ms) {
+            return new Promise(resolve => {
+                state.currentResolve = resolve;
+                if (!state.isPaused) {
+                    state.currentTimer = setTimeout(() => {
+                        state.currentResolve = null;
+                        resolve();
+                    }, ms);
+                }
+            });
+        }
+
+        // Colors for FP16 Matrix
+        function getColorStyles(value, maxAbsVal) {
+            const intensity = Math.max(0.1, Math.min(1, Math.abs(value) / maxAbsVal));
+            if (value > 0) {
+                return `background-color: rgba(14, 165, 233, ${intensity * 0.8}); color: #fff;`; // sky-500
+            } else if (value < 0) {
+                return `background-color: rgba(244, 63, 94, ${intensity * 0.8}); color: #fff;`; // rose-500
+            }
+            return `background-color: rgba(51, 65, 85, 0.5); color: #94a3b8;`; // zero
+        }
+        
+        // Colors for UINT4 [0, 15] matrix relative to Zero Point
+        function getIntColorStyles(value, z) {
+            const shifted = value - z;
+            const intensity = Math.max(0.1, Math.min(1, Math.abs(shifted) / Math.max(z, 15 - z)));
+            if (shifted > 0) {
+                return `background-color: rgba(14, 165, 233, ${intensity * 0.8}); color: #fff;`;
+            } else if (shifted < 0) {
+                return `background-color: rgba(244, 63, 94, ${intensity * 0.8}); color: #fff;`;
+            }
+            return `background-color: rgba(51, 65, 85, 0.5); color: #94a3b8;`;
+        }
+
+        function setStep(stepNum) {
+            steps.forEach((el, idx) => {
+                if (idx < stepNum) {
+                    el.classList.add('active');
+                } else {
+                    el.classList.remove('active');
+                }
+            });
+        }
+
+        // --- Initialization ---
+        function initGrid() {
+            fpMatrixEl.innerHTML = '';
+            intMatrixEl.innerHTML = '';
+            
+            const trueMaxAbs = Math.max(...rawWeights.map(Math.abs));
+            
+            for (let i = 0; i < rawWeights.length; i++) {
+                const fpCell = document.createElement('div');
+                fpCell.className = 'cell';
+                fpCell.id = `fp-cell-${i}`;
+                fpCell.innerText = rawWeights[i].toFixed(3);
+                fpCell.style.cssText = getColorStyles(rawWeights[i], trueMaxAbs);
+                fpMatrixEl.appendChild(fpCell);
+
+                const intCell = document.createElement('div');
+                intCell.className = 'cell bg-slate-900 border-slate-700 text-slate-600 flex-col relative';
+                intCell.id = `int-cell-${i}`;
+                intCell.innerHTML = `<span class="val-text">-</span><div class="error-tooltip font-sans" id="tooltip-${i}"></div>`;
+                intMatrixEl.appendChild(intCell);
+            }
+        }
+
+        function reset() {
+            state.animationId++; // Invalidate current animation loop
+            state.isPlaying = false;
+            state.isPaused = false;
+            if (state.currentTimer) clearTimeout(state.currentTimer);
+            if (state.currentResolve) state.currentResolve = null;
+            
+            initGrid();
+            
+            mathBox.classList.remove('visible');
+            mathFormula.innerHTML = 'Waiting...';
+            mathDetails.innerHTML = '';
+            
+            quantParams.classList.add('hidden');
+            quantParams.classList.remove('opacity-100');
+            paramScale.innerText = '-';
+            paramZp.innerText = '-';
+            
+            memorySection.classList.add('hidden');
+            memorySection.classList.remove('opacity-100');
+            int4MemBar.style.width = '0%';
+            
+            leftMatrixTitle.innerHTML = `Original Weights (FP16) <span class="px-2 py-1 bg-slate-700 rounded text-xs text-slate-400 font-mono">16 bits/val</span>`;
+            flowArrow.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>`;
+            
+            setStep(1);
+            explanationText.innerHTML = `Large Language Models use massive matrices of weights, typically stored in high-precision 16-bit floats (FP16).<br><span class="text-blue-400 font-semibold">Click 'Start Animation' to see how we compress them to 4-bit integers.</span>`;
+            
+            // UI Button resets
+            btnStart.classList.remove('hidden');
+            btnStart.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"/></svg> Start Animation`;
+            
+            btnPause.classList.add('hidden');
+            btnPause.classList.remove('bg-green-600', 'hover:bg-green-500');
+            btnPause.classList.add('bg-amber-600', 'hover:bg-amber-500');
+            iconPause.classList.remove('hidden');
+            iconResume.classList.add('hidden');
+            textPause.innerText = 'Pause';
+
+            btnNext.classList.add('hidden');
+            
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+        }
+
+        // --- Particle Animation ---
+        function createParticle(startX, startY, endX, endY, color) {
+            return new Promise(resolve => {
+                const duration = 600; // ms
+                const startTime = performance.now();
+                
+                function animate(currentTime) {
+                    const elapsed = currentTime - startTime;
+                    const progress = Math.min(elapsed / duration, 1);
+                    
+                    const easeProgress = progress < 0.5 ? 2 * progress * progress : 1 - Math.pow(-2 * progress + 2, 2) / 2;
+                    
+                    const currentX = startX + (endX - startX) * easeProgress;
+                    const currentY = startY + (endY - startY) * easeProgress;
+                    
+                    ctx.clearRect(0, 0, canvas.width, canvas.height);
+                    
+                    ctx.beginPath();
+                    ctx.moveTo(startX, startY);
+                    ctx.lineTo(currentX, currentY);
+                    ctx.strokeStyle = color;
+                    ctx.lineWidth = 2;
+                    ctx.globalAlpha = 1 - easeProgress;
+                    ctx.stroke();
+                    
+                    ctx.beginPath();
+                    ctx.arc(currentX, currentY, 4, 0, Math.PI * 2);
+                    ctx.fillStyle = color;
+                    ctx.globalAlpha = 1;
+                    ctx.fill();
+                    
+                    ctx.shadowBlur = 10;
+                    ctx.shadowColor = color;
+                    ctx.fill();
+                    ctx.shadowBlur = 0;
+                    
+                    if (progress < 1) {
+                        requestAnimationFrame(animate);
+                    } else {
+                        ctx.clearRect(0, 0, canvas.width, canvas.height);
+                        resolve();
+                    }
+                }
+                requestAnimationFrame(animate);
+            });
+        }
+
+        function getCenter(element) {
+            const rect = element.getBoundingClientRect();
+            return {
+                x: rect.left + rect.width / 2,
+                y: rect.top + rect.height / 2
+            };
+        }
+
+        // --- Main Animation Sequence ---
+        async function startAnimation() {
+            if (state.isPlaying) return;
+            state.isPlaying = true;
+            state.isPaused = false;
+            const currentAnimId = ++state.animationId;
+            
+            btnStart.classList.add('hidden');
+            btnPause.classList.remove('hidden');
+            btnNext.classList.remove('hidden');
+
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+
+            // Step 1: Find Min and Max
+            setStep(2);
+            explanationText.innerHTML = `<strong>Step 1: Find the Range.</strong><br>For Asymmetric Quantization, we scan the matrix to find both the minimum and maximum values.`;
+            await syncPoint(1000);
+            if(currentAnimId !== state.animationId) return;
+
+            let minVal = Infinity, maxVal = -Infinity;
+            let minIdx = 0, maxIdx = 0;
+            for (let i = 0; i < rawWeights.length; i++) {
+                if (rawWeights[i] < minVal) { minVal = rawWeights[i]; minIdx = i; }
+                if (rawWeights[i] > maxVal) { maxVal = rawWeights[i]; maxIdx = i; }
+            }
+            state.minVal = minVal;
+            state.maxVal = maxVal;
+
+            const minCell = document.getElementById(`fp-cell-${minIdx}`);
+            const maxCell = document.getElementById(`fp-cell-${maxIdx}`);
+            minCell.classList.add('highlight-min');
+            maxCell.classList.add('highlight-max');
+            
+            mathBox.classList.add('visible');
+            mathFormula.innerHTML = `Min: <span class="text-rose-400">${minVal.toFixed(3)}</span> | Max: <span class="text-sky-400">${maxVal.toFixed(3)}</span>`;
+            mathDetails.innerHTML = `Scanning complete. Found bounds of the matrix.`;
+            
+            await syncPoint(3000);
+            if(currentAnimId !== state.animationId) return;
+            minCell.classList.remove('highlight-min');
+            maxCell.classList.remove('highlight-max');
+
+            // Step 2: Calculate Scale & Zero Point
+            explanationText.innerHTML = `<strong>Step 2: Calculate Parameters.</strong><br>We map the full range (Max - Min) to the 16 possible values of UINT4 [0 to 15]. The Zero Point (Z) ensures 0.0 is perfectly representable.`;
+            
+            state.scale = (maxVal - minVal) / 15;
+            state.z = Math.round(0 - (minVal / state.scale));
+            
+            mathFormula.innerHTML = `S = (<span class="text-sky-400">${maxVal.toFixed(3)}</span> - <span class="text-rose-400">${minVal.toFixed(3)}</span>) / 15`;
+            mathDetails.innerHTML = `Calculating Scale Factor (S)...`;
+            await syncPoint(2000);
+            if(currentAnimId !== state.animationId) return;
+            mathFormula.innerHTML = `S = <span class="text-green-400">${state.scale.toFixed(4)}</span>`;
+            
+            quantParams.classList.remove('hidden');
+            setTimeout(() => {
+                if(currentAnimId === state.animationId) quantParams.classList.add('opacity-100');
+            }, 50);
+            paramScale.innerText = state.scale.toFixed(4);
+            
+            await syncPoint(2500);
+            if(currentAnimId !== state.animationId) return;
+
+            mathFormula.innerHTML = `Z = round(0 - <span class="text-rose-400">${minVal.toFixed(3)}</span> / <span class="text-green-400">${state.scale.toFixed(4)}</span>)`;
+            mathDetails.innerHTML = `Calculating Zero Point (Z)...`;
+            await syncPoint(2500);
+            if(currentAnimId !== state.animationId) return;
+            mathFormula.innerHTML = `Z = <span class="text-slate-300">${state.z}</span>`;
+            paramZp.innerText = state.z.toString();
+
+            await syncPoint(2500);
+            if(currentAnimId !== state.animationId) return;
+
+            // Step 3: Quantize cell by cell
+            setStep(3);
+            explanationText.innerHTML = `<strong>Step 3: Quantization Mapping.</strong><br>Every weight is divided by the Scale (S), rounded, and added to the Zero Point (Z).`;
+            mathDetails.innerHTML = `q = round(W / S) + Z`;
+
+            for (let i = 0; i < rawWeights.length; i++) {
+                if(currentAnimId !== state.animationId) return;
+                
+                const fpCell = document.getElementById(`fp-cell-${i}`);
+                const intCell = document.getElementById(`int-cell-${i}`);
+                const weight = rawWeights[i];
+                
+                fpCell.classList.add('active');
+                
+                let quantized = Math.round((weight / state.scale) + state.z);
+                quantized = Math.max(0, Math.min(15, quantized));
+                
+                const dequantized = (quantized - state.z) * state.scale;
+                const error = Math.abs(weight - dequantized);
+
+                const wColor = weight < 0 ? 'text-rose-400' : 'text-sky-400';
+                mathFormula.innerHTML = `round(<span class="${wColor}">${weight.toFixed(3)}</span> / <span class="text-green-400">${state.scale.toFixed(4)}</span>) + <span class="text-slate-300">${state.z}</span>`;
+                
+                const speedMs = i < 3 ? 1200 : (i < 8 ? 400 : 100);
+                await syncPoint(speedMs * 0.4);
+                if(currentAnimId !== state.animationId) return;
+
+                mathFormula.innerHTML = `q = <span class="text-white">${quantized}</span>`;
+                
+                if (i < 8) {
+                    const startPos = getCenter(mathBox);
+                    const endPos = getCenter(intCell);
+                    const pColor = weight < 0 ? '#f43f5e' : '#0ea5e9';
+                    createParticle(startPos.x, startPos.y, endPos.x, endPos.y, pColor);
+                }
+                
+                await syncPoint(speedMs * 0.4);
+                if(currentAnimId !== state.animationId) return;
+
+                intCell.querySelector('.val-text').innerText = quantized;
+                intCell.style.cssText = getIntColorStyles(quantized, state.z);
+                intCell.classList.add('active');
+                
+                const tooltip = intCell.querySelector('.error-tooltip');
+                tooltip.innerText = `DQ: ${dequantized.toFixed(2)} (Err: ${error.toFixed(3)})`;
+                tooltip.classList.add('show');
+                
+                await syncPoint(speedMs * 0.2);
+                fpCell.classList.remove('active');
+                intCell.classList.remove('active');
+            }
+
+            if(currentAnimId !== state.animationId) return;
+
+            // Step 4: Dequantization right before Inference
+            setStep(4);
+            explanationText.innerHTML = `<strong>Step 4: Dequantization (Inference).</strong><br>During generation, INT4 weights are reconstructed back into floats on-the-fly: <span class="font-mono text-amber-300">W' = (q - Z) * S</span>.<br>We compare the new value to the original (crossed out) so you can see the precision loss!`;
+            leftMatrixTitle.innerHTML = `W vs W' Comparison <span class="px-2 py-1 bg-amber-900/50 border border-amber-800 rounded text-xs text-amber-300 font-mono">Original vs Dequantized</span>`;
+            
+            flowArrow.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5"/><path d="m12 19-7-7 7-7"/></svg>`;
+            mathDetails.innerHTML = `W' = (q - Z) * S`;
+
+            for (let i = 0; i < rawWeights.length; i++) {
+                if(currentAnimId !== state.animationId) return;
+                
+                const fpCell = document.getElementById(`fp-cell-${i}`);
+                const intCell = document.getElementById(`int-cell-${i}`);
+                const originalWeight = rawWeights[i];
+                
+                intCell.classList.add('active');
+                
+                const quantized = parseInt(intCell.querySelector('.val-text').innerText);
+                const dequantized = (quantized - state.z) * state.scale;
+                
+                mathFormula.innerHTML = `(<span class="text-white">${quantized}</span> - <span class="text-slate-300">${state.z}</span>) * <span class="text-green-400">${state.scale.toFixed(4)}</span>`;
+                
+                const speedMs = i < 3 ? 1200 : (i < 8 ? 400 : 100);
+                await syncPoint(speedMs * 0.4);
+                if(currentAnimId !== state.animationId) return;
+
+                mathFormula.innerHTML = `W' ≈ <span class="text-amber-400">${dequantized.toFixed(3)}</span>`;
+                
+                if (i < 8) {
+                    const startPos = getCenter(mathBox);
+                    const endPos = getCenter(fpCell);
+                    const pColor = '#f59e0b';
+                    createParticle(startPos.x, startPos.y, endPos.x, endPos.y, pColor);
+                }
+                
+                await syncPoint(speedMs * 0.4);
+                if(currentAnimId !== state.animationId) return;
+
+                fpCell.innerHTML = `
+                    <div class="flex flex-col items-center justify-center h-full w-full">
+                        <span class="text-[0.6rem] text-white opacity-60 line-through mb-1">${originalWeight.toFixed(3)}</span>
+                        <span class="text-[0.9rem] text-white font-bold drop-shadow-md leading-none">${dequantized.toFixed(3)}</span>
+                    </div>
+                `;
+                fpCell.style.border = "2px dashed #f59e0b";
+                fpCell.classList.add('active');
+                
+                await syncPoint(speedMs * 0.2);
+                intCell.classList.remove('active');
+                fpCell.classList.remove('active');
+            }
+
+            if(currentAnimId !== state.animationId) return;
+
+            // Step 5: Memory Savings Payoff
+            setStep(5);
+            mathBox.classList.remove('visible');
+            explanationText.innerHTML = `<strong>Step 5: The Payoff.</strong><br>We use these approximate weights for inference. By trading a tiny bit of precision, we drastically reduce memory bandwidth and capacity requirements!`;
+            
+            memorySection.classList.remove('hidden');
+            setTimeout(() => {
+                if(currentAnimId !== state.animationId) return;
+                memorySection.classList.add('opacity-100');
+                int4MemBar.style.width = '25%'; // 4 bits is 25% of 16 bits
+            }, 100);
+
+            // Finish UI
+            btnStart.classList.remove('hidden');
+            btnStart.innerText = "Replay Animation";
+            btnPause.classList.add('hidden');
+            btnNext.classList.add('hidden');
+            state.isPlaying = false;
+        }
+
+        // --- Event Listeners ---
+        btnStart.addEventListener('click', () => {
+            if (!state.isPlaying) {
+                if (steps[4].classList.contains('active')) {
+                    reset(); 
+                    setTimeout(startAnimation, 100);
+                } else {
+                    startAnimation();
+                }
+            }
+        });
+
+        btnPause.addEventListener('click', () => {
+            if (!state.isPlaying) return;
+            state.isPaused = !state.isPaused;
+            
+            if (state.isPaused) {
+                btnPause.classList.replace('bg-amber-600', 'bg-green-600');
+                btnPause.classList.replace('hover:bg-amber-500', 'hover:bg-green-500');
+                iconPause.classList.add('hidden');
+                iconResume.classList.remove('hidden');
+                textPause.innerText = 'Resume';
+                
+                if (state.currentTimer) clearTimeout(state.currentTimer);
+            } else {
+                btnPause.classList.replace('bg-green-600', 'bg-amber-600');
+                btnPause.classList.replace('hover:bg-green-500', 'hover:bg-amber-500');
+                iconPause.classList.remove('hidden');
+                iconResume.classList.add('hidden');
+                textPause.innerText = 'Pause';
+                
+                if (state.currentResolve) {
+                    let res = state.currentResolve;
+                    state.currentResolve = null;
+                    res();
+                }
+            }
+        });
+
+        btnNext.addEventListener('click', () => {
+            if (!state.isPlaying) return;
+            if (state.currentTimer) clearTimeout(state.currentTimer);
+            if (state.currentResolve) {
+                let res = state.currentResolve;
+                state.currentResolve = null;
+                res();
+            }
+        });
+        
+        btnReset.addEventListener('click', reset);
+
+        window.addEventListener('resize', () => {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+        });
+
+        // Init on load
+        initGrid();
+    </script>
+</body>
+</html>

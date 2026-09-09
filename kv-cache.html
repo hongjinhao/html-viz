@@ -1,0 +1,833 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>KV Cache Visualization • Split Screen</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap');
+        
+        body {
+            font-family: 'Inter', system-ui, sans-serif;
+            background-color: #020617; /* slate-950 */
+            color: #f8fafc; /* slate-50 */
+            overflow: hidden;
+        }
+
+        .font-mono {
+            font-family: 'JetBrains Mono', monospace;
+        }
+
+        /* Token Base Styles & Transitions */
+        .token {
+            transition: all 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+            position: relative;
+            transform: scale(1);
+        }
+
+        /* KV Cache States */
+        .kv-cached {
+            background-color: rgba(2, 44, 34, 0.6); /* emerald-950 */
+            color: #34d399; /* emerald-400 */
+            border-color: rgba(16, 185, 129, 0.3); /* emerald-500 */
+        }
+        
+        .kv-hot {
+            background-color: #10b981; /* emerald-500 */
+            color: #ffffff;
+            border-color: #34d399; /* emerald-400 */
+            box-shadow: 0 0 25px rgba(16, 185, 129, 0.6);
+            transform: scale(1.1);
+            z-index: 10;
+        }
+
+        /* No KV Cache States */
+        .nokv-standard {
+            background-color: rgba(30, 41, 59, 0.8); /* slate-800 */
+            color: #cbd5e1; /* slate-300 */
+            border-color: rgba(71, 85, 105, 0.5); /* slate-600 */
+        }
+
+        .nokv-hot {
+            background-color: #e11d48; /* rose-600 */
+            color: #ffffff;
+            border-color: #fb7185; /* rose-400 */
+            box-shadow: 0 0 25px rgba(225, 29, 72, 0.6);
+            transform: scale(1.05);
+            z-index: 10;
+        }
+
+        /* Scrollbar styling */
+        ::-webkit-scrollbar { width: 8px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: #334155; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #475569; }
+
+        .custom-scrollbar::-webkit-scrollbar { width: 4px; }
+        .custom-scrollbar::-webkit-scrollbar-track { background: transparent; }
+        .custom-scrollbar::-webkit-scrollbar-thumb { background: #334155; border-radius: 4px; }
+        .custom-scrollbar::-webkit-scrollbar-thumb:hover { background: #475569; }
+
+        /* Chart bar animations */
+        .chart-bar {
+            transition: height 0.5s ease-out, background-color 0.3s;
+        }
+
+        @keyframes shimmer {
+            0% { transform: translateX(-100%); }
+            100% { transform: translateX(100%); }
+        }
+    </style>
+</head>
+<body class="h-screen flex flex-col">
+
+    <!-- Header & Global Controls -->
+    <header class="h-20 bg-slate-900 border-b border-slate-800 flex items-center justify-between px-8 z-20 shadow-lg shrink-0">
+        <div class="flex items-center gap-4">
+            <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center shadow-lg shadow-indigo-500/20">
+                <i class="fa-solid fa-microchip text-white"></i>
+            </div>
+            <div>
+                <h1 class="text-xl font-bold tracking-tight">Attention & KV Cache</h1>
+                <p class="text-xs text-slate-400 font-medium">Interactive Compute Visualization</p>
+            </div>
+            
+            <!-- View Mode Tabs -->
+            <div class="ml-6 flex bg-slate-800/80 p-1 rounded-lg border border-slate-700 hidden md:flex">
+                <button id="tab-split" class="px-4 py-1.5 rounded-md bg-slate-700 text-white text-sm font-medium shadow-sm transition-colors">Split Screen</button>
+                <button id="tab-matrix" class="px-4 py-1.5 rounded-md bg-transparent text-slate-400 hover:text-slate-200 text-sm font-medium transition-colors">QKV Matrix</button>
+            </div>
+        </div>
+
+        <!-- Central Phase Indicator -->
+        <div id="phase-badge" class="hidden lg:flex items-center gap-2 px-4 py-1.5 rounded-full bg-slate-800 border border-slate-700 text-sm font-semibold transition-all duration-300">
+            <span class="w-2 h-2 rounded-full bg-slate-500 animate-pulse"></span>
+            <span id="phase-text" class="text-slate-300">Ready</span>
+        </div>
+
+        <div class="flex items-center gap-3">
+            <button id="btn-reset" class="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 font-medium transition duration-200 flex items-center gap-2">
+                <i class="fa-solid fa-rotate-left text-sm"></i> Reset
+            </button>
+            <button id="btn-auto" class="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-medium shadow-lg shadow-indigo-900/40 transition duration-200 flex items-center gap-2 w-32 justify-center">
+                <i class="fa-solid fa-play text-sm"></i> Auto Run
+            </button>
+            <button id="btn-step" class="px-5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold shadow-lg shadow-emerald-900/40 transition duration-200 flex items-center gap-2">
+                Next Step <i class="fa-solid fa-forward-step text-sm"></i>
+            </button>
+        </div>
+    </header>
+
+    <!-- Main Split Screen View -->
+    <main id="view-split" class="flex-1 flex overflow-hidden">
+        
+        <!-- ================= LEFT: WITH KV CACHE ================= -->
+        <div class="w-1/2 h-full flex flex-col border-r border-slate-800 relative bg-[radial-gradient(ellipse_at_top_left,_var(--tw-gradient-stops))] from-slate-900 via-slate-950 to-slate-950">
+            <div class="p-6 flex-1 flex flex-col h-full overflow-hidden">
+                
+                <!-- Section Header -->
+                <div class="flex justify-between items-start mb-4 shrink-0">
+                    <div class="flex items-center gap-4">
+                        <div class="w-12 h-12 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400 shadow-[0_0_15px_rgba(16,185,129,0.15)]">
+                            <i class="fa-solid fa-database text-xl"></i>
+                        </div>
+                        <div>
+                            <h2 class="text-2xl font-bold text-white tracking-tight">With KV Cache</h2>
+                            <p class="text-sm text-emerald-400/80 font-medium mt-0.5"><i class="fa-solid fa-bolt mr-1"></i>O(1) Decode Compute &bull; <i class="fa-solid fa-memory ml-1 mr-1"></i>O(N) Memory</p>
+                        </div>
+                    </div>
+                </div>
+                
+                <p class="text-sm text-slate-400 mb-6 shrink-0 leading-relaxed max-w-md">
+                    Stores previous tokens' Keys and Values in memory. Only the <span class="text-emerald-400 font-semibold">newest token</span> needs to be passed through the attention layers during decode.
+                </p>
+
+                <!-- Token Visualization Area -->
+                <div class="flex-1 bg-slate-900/60 rounded-2xl border border-slate-800 flex flex-col overflow-hidden shadow-inner">
+                    <div class="bg-slate-800/50 px-4 py-2 border-b border-slate-800 flex justify-between items-center shrink-0">
+                        <span class="text-xs font-bold uppercase tracking-wider text-slate-400">Context Window</span>
+                        <span class="text-xs font-mono text-emerald-500 bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-500/20"><i class="fa-solid fa-memory mr-1"></i>Cache Active</span>
+                    </div>
+                    <div id="kv-tokens" class="flex-1 p-5 flex flex-wrap content-start gap-2 overflow-y-auto">
+                        <!-- Tokens injected via JS -->
+                    </div>
+                </div>
+
+                <!-- Metrics & Chart -->
+                <div class="h-48 mt-4 bg-slate-900/60 rounded-2xl border border-slate-800 p-5 flex flex-col shrink-0 relative overflow-hidden">
+                    <div class="absolute inset-0 bg-gradient-to-t from-emerald-900/10 to-transparent pointer-events-none"></div>
+                    <div class="flex justify-between items-center mb-3 relative z-10">
+                        <span class="text-xs font-bold uppercase tracking-wider text-slate-400">Compute Operations</span>
+                        <div class="text-right">
+                            <div id="kv-total-ops" class="text-xl font-mono font-bold text-emerald-400">0</div>
+                            <div class="text-[10px] text-slate-500 uppercase tracking-wide">Total Ops</div>
+                        </div>
+                    </div>
+                    <div class="flex-1 flex items-end gap-1 w-full" id="kv-chart">
+                        <!-- Chart bars injected via JS -->
+                    </div>
+                </div>
+
+                <!-- Memory Usage -->
+                <div class="mt-4 bg-slate-900/60 rounded-xl border border-slate-800 p-4 shrink-0 shadow-inner">
+                    <div class="flex justify-between items-center mb-2">
+                        <span class="text-xs font-bold uppercase tracking-wider text-slate-400">KV Cache Memory Footprint</span>
+                        <span id="kv-memory-val" class="font-mono text-sm font-bold text-emerald-400">0.0 MB</span>
+                    </div>
+                    <div class="w-full bg-slate-800 rounded-full h-2.5 overflow-hidden border border-slate-700/50">
+                        <div id="kv-memory-bar" class="bg-emerald-500 h-full transition-all duration-500 ease-out relative" style="width: 0%">
+                            <div class="absolute inset-0 bg-white/20 w-full animate-[shimmer_2s_infinite]"></div>
+                        </div>
+                    </div>
+                </div>
+
+            </div>
+        </div>
+
+        <!-- ================= RIGHT: WITHOUT KV CACHE ================= -->
+        <div class="w-1/2 h-full flex flex-col relative bg-[radial-gradient(ellipse_at_top_right,_var(--tw-gradient-stops))] from-slate-900 via-slate-950 to-slate-950">
+            <div class="p-6 flex-1 flex flex-col h-full overflow-hidden">
+                
+                <!-- Section Header -->
+                <div class="flex justify-between items-start mb-4 shrink-0">
+                    <div class="flex items-center gap-4">
+                        <div class="w-12 h-12 rounded-2xl bg-rose-500/10 border border-rose-500/20 flex items-center justify-center text-rose-400 shadow-[0_0_15px_rgba(225,29,72,0.15)]">
+                            <i class="fa-solid fa-fire text-xl"></i>
+                        </div>
+                        <div>
+                            <h2 class="text-2xl font-bold text-white tracking-tight">No KV Cache</h2>
+                            <p class="text-sm text-rose-400/80 font-medium mt-0.5"><i class="fa-solid fa-arrow-trend-up mr-1"></i>O(N) Decode Compute &bull; <i class="fa-solid fa-memory ml-1 mr-1"></i>O(1) Memory</p>
+                        </div>
+                    </div>
+                </div>
+                
+                <p class="text-sm text-slate-400 mb-6 shrink-0 leading-relaxed max-w-md">
+                    No memory of previous states. The model must <span class="text-rose-400 font-semibold">recompute the entire sequence</span> (prompt + all generated tokens) to predict the next single token.
+                </p>
+
+                <!-- Token Visualization Area -->
+                <div class="flex-1 bg-slate-900/60 rounded-2xl border border-slate-800 flex flex-col overflow-hidden shadow-inner">
+                    <div class="bg-slate-800/50 px-4 py-2 border-b border-slate-800 flex justify-between items-center shrink-0">
+                        <span class="text-xs font-bold uppercase tracking-wider text-slate-400">Context Window</span>
+                        <span class="text-xs font-mono text-rose-500 bg-rose-500/10 px-2 py-0.5 rounded border border-rose-500/20"><i class="fa-solid fa-ban mr-1"></i>No Cache</span>
+                    </div>
+                    <div id="nokv-tokens" class="flex-1 p-5 flex flex-wrap content-start gap-2 overflow-y-auto">
+                        <!-- Tokens injected via JS -->
+                    </div>
+                </div>
+
+                <!-- Metrics & Chart -->
+                <div class="h-48 mt-4 bg-slate-900/60 rounded-2xl border border-slate-800 p-5 flex flex-col shrink-0 relative overflow-hidden">
+                    <div class="absolute inset-0 bg-gradient-to-t from-rose-900/10 to-transparent pointer-events-none"></div>
+                    <div class="flex justify-between items-center mb-3 relative z-10">
+                        <span class="text-xs font-bold uppercase tracking-wider text-slate-400">Compute Operations</span>
+                        <div class="text-right">
+                            <div id="nokv-total-ops" class="text-xl font-mono font-bold text-rose-400">0</div>
+                            <div class="text-[10px] text-slate-500 uppercase tracking-wide">Total Ops</div>
+                        </div>
+                    </div>
+                    <div class="flex-1 flex items-end gap-1 w-full" id="nokv-chart">
+                        <!-- Chart bars injected via JS -->
+                    </div>
+                </div>
+
+                <!-- Memory Usage -->
+                <div class="mt-4 bg-slate-900/60 rounded-xl border border-slate-800 p-4 shrink-0 shadow-inner">
+                    <div class="flex justify-between items-center mb-2">
+                        <span class="text-xs font-bold uppercase tracking-wider text-slate-400">KV Cache Memory Footprint</span>
+                        <span id="nokv-memory-val" class="font-mono text-sm font-bold text-rose-400">0.0 MB</span>
+                    </div>
+                    <div class="w-full bg-slate-800 rounded-full h-2.5 overflow-hidden border border-slate-700/50">
+                        <div id="nokv-memory-bar" class="bg-rose-500 h-full transition-all duration-500 ease-out" style="width: 0%"></div>
+                    </div>
+                </div>
+
+            </div>
+        </div>
+    </main>
+
+    <!-- Main QKV Matrix View (Hidden by default) -->
+    <main id="view-matrix" class="hidden flex-1 overflow-y-auto bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-slate-900 via-slate-950 to-slate-950 relative">
+        <div class="p-8 max-w-7xl mx-auto w-full flex flex-col gap-6 min-h-full">
+            
+            <!-- Header -->
+            <div class="mb-4">
+                <h2 class="text-3xl font-bold text-white tracking-tight"><i class="fa-solid fa-square-root-variable mr-3 text-indigo-400"></i>QKV & Attention Matrix Snapshot</h2>
+                <p class="text-slate-400 text-sm mt-2 max-w-3xl leading-relaxed">
+                    Visualizing the inner workings of the attention mechanism for the <strong>current decoding step</strong>. When KV Caching is active, the model only computes the $Q$, $K$, and $V$ vectors for the newest token, and multiplies its $Q$ against the accumulated cache of past $K$'s and $V$'s.
+                </p>
+            </div>
+
+            <!-- Dynamic Content Container -->
+            <div id="matrix-content" class="flex-1">
+                <!-- Injected via JS -->
+            </div>
+
+        </div>
+    </main>
+
+    <!-- Application Logic -->
+    <script>
+        // Data Configuration
+        const promptTokens = ["The", " architecture", " of", " modern", " large", " language", " models"];
+        const generatedTokens = [" relies", " heavily", " on", " the", " attention", " mechanism", ",", " which", " scales", " quadratically", " with", " sequence", " length", ".", " To", " mitigate", " this", " bottleneck", ",", " inference", " engines", " utilize", " a", " technique", " known", " as", " Key", "-", "Value", " caching", "."];
+        
+        // State
+        let currentStep = -1; // -1: Init, 0: Prefill, >0: Decode
+        let isComputing = false;
+        let isAutoRunning = false;
+        let autoInterval = null;
+        let maxChartHeight = promptTokens.length + generatedTokens.length;
+
+        // Metrics Tracking
+        let kvOpsHistory = [];
+        let nokvOpsHistory = [];
+        let totalKvOps = 0;
+        let totalNokvOps = 0;
+
+        const MEMORY_PER_TOKEN_MB = 1.5; // Simulated memory requirement per token
+
+        // DOM Elements
+        const kvTokensContainer = document.getElementById('kv-tokens');
+        const nokvTokensContainer = document.getElementById('nokv-tokens');
+        const kvChartContainer = document.getElementById('kv-chart');
+        const nokvChartContainer = document.getElementById('nokv-chart');
+        const kvTotalOpsEl = document.getElementById('kv-total-ops');
+        const nokvTotalOpsEl = document.getElementById('nokv-total-ops');
+        
+        const kvMemoryVal = document.getElementById('kv-memory-val');
+        const kvMemoryBar = document.getElementById('kv-memory-bar');
+        const nokvMemoryVal = document.getElementById('nokv-memory-val');
+        const nokvMemoryBar = document.getElementById('nokv-memory-bar');
+        
+        const btnStep = document.getElementById('btn-step');
+        const btnAuto = document.getElementById('btn-auto');
+        const btnReset = document.getElementById('btn-reset');
+        
+        const phaseBadge = document.getElementById('phase-badge');
+        const phaseText = document.getElementById('phase-text');
+
+        // View Tabs
+        const tabSplit = document.getElementById('tab-split');
+        const tabMatrix = document.getElementById('tab-matrix');
+        const viewSplit = document.getElementById('view-split');
+        const viewMatrix = document.getElementById('view-matrix');
+
+        // Initialize UI
+        function init() {
+            currentStep = -1;
+            isComputing = false;
+            kvOpsHistory = [];
+            nokvOpsHistory = [];
+            totalKvOps = 0;
+            totalNokvOps = 0;
+            stopAuto();
+            
+            updatePhaseBadge('ready');
+            render();
+            
+            btnStep.disabled = false;
+            btnStep.classList.remove('opacity-50', 'cursor-not-allowed');
+        }
+
+        // Tab Switching Logic
+        tabSplit.addEventListener('click', () => {
+            tabSplit.classList.replace('bg-transparent', 'bg-slate-700');
+            tabSplit.classList.replace('text-slate-400', 'text-white');
+            tabSplit.classList.add('shadow-sm');
+            
+            tabMatrix.classList.replace('bg-slate-700', 'bg-transparent');
+            tabMatrix.classList.replace('text-white', 'text-slate-400');
+            tabMatrix.classList.remove('shadow-sm');
+
+            viewSplit.classList.remove('hidden');
+            viewMatrix.classList.add('hidden');
+        });
+
+        tabMatrix.addEventListener('click', () => {
+            tabMatrix.classList.replace('bg-transparent', 'bg-slate-700');
+            tabMatrix.classList.replace('text-slate-400', 'text-white');
+            tabMatrix.classList.add('shadow-sm');
+            
+            tabSplit.classList.replace('bg-slate-700', 'bg-transparent');
+            tabSplit.classList.replace('text-white', 'text-slate-400');
+            tabSplit.classList.remove('shadow-sm');
+
+            viewMatrix.classList.remove('hidden');
+            viewSplit.classList.add('hidden');
+            
+            // Re-render to ensure UI scales properly if it was hidden
+            render(); 
+        });
+
+        function updatePhaseBadge(phase) {
+            phaseBadge.className = 'hidden lg:flex items-center gap-2 px-4 py-1.5 rounded-full border text-sm font-semibold transition-all duration-300';
+            const dot = phaseBadge.querySelector('span');
+            
+            if (phase === 'ready') {
+                phaseBadge.classList.add('bg-slate-800', 'border-slate-700', 'text-slate-300');
+                dot.className = 'w-2 h-2 rounded-full bg-slate-500';
+                phaseText.textContent = 'Ready to compute';
+            } else if (phase === 'prefill') {
+                phaseBadge.classList.add('bg-amber-900/30', 'border-amber-700/50', 'text-amber-400');
+                dot.className = 'w-2 h-2 rounded-full bg-amber-500 animate-pulse';
+                phaseText.textContent = 'Phase 1: Prefill (Prompt Processing)';
+            } else if (phase === 'decode') {
+                phaseBadge.classList.add('bg-indigo-900/30', 'border-indigo-700/50', 'text-indigo-400');
+                dot.className = 'w-2 h-2 rounded-full bg-indigo-500 animate-pulse';
+                phaseText.textContent = `Phase 2: Decode (Step ${currentStep})`;
+            } else if (phase === 'done') {
+                phaseBadge.classList.add('bg-emerald-900/30', 'border-emerald-700/50', 'text-emerald-400');
+                dot.className = 'w-2 h-2 rounded-full bg-emerald-500';
+                phaseText.textContent = 'Generation Complete';
+            }
+        }
+
+        // Core Step Logic
+        function nextStep() {
+            if (isComputing || currentStep >= generatedTokens.length) return;
+            
+            currentStep++;
+            isComputing = true;
+
+            // Calculate Math/Ops for this step
+            let kvCost = 0;
+            let nokvCost = 0;
+
+            if (currentStep === 0) {
+                // Prefill: Process all prompt tokens at once
+                kvCost = promptTokens.length;
+                nokvCost = promptTokens.length;
+                updatePhaseBadge('prefill');
+            } else {
+                // Decode: Process next token
+                kvCost = 1; // O(1) - only the new token
+                nokvCost = promptTokens.length + currentStep; // O(N) - everything so far
+                updatePhaseBadge('decode');
+            }
+
+            kvOpsHistory.push(kvCost);
+            nokvOpsHistory.push(nokvCost);
+            totalKvOps += kvCost;
+            totalNokvOps += nokvCost;
+
+            // Trigger visual render for "Computing" state
+            render();
+
+            // Settle to "Resting" state after animation delay
+            setTimeout(() => {
+                isComputing = false;
+                render();
+                
+                if (currentStep >= generatedTokens.length) {
+                    stopAuto();
+                    updatePhaseBadge('done');
+                    btnStep.disabled = true;
+                    btnStep.classList.add('opacity-50', 'cursor-not-allowed');
+                }
+            }, 500); // 500ms compute flash
+        }
+
+        // Render UI
+        function render() {
+            renderSplitView();
+            renderMatrixView();
+        }
+
+        // Main Split Screen Update
+        function renderSplitView() {
+            kvTokensContainer.innerHTML = '';
+            nokvTokensContainer.innerHTML = '';
+
+            // Render Prompt Tokens
+            promptTokens.forEach((token, index) => {
+                const isPrefillPhase = (currentStep === 0);
+                
+                // KV Side styling
+                let kvClass = 'token px-2 py-1 rounded-md border font-mono text-sm shadow-sm ';
+                let kvIcon = '';
+                if (currentStep === -1) {
+                    kvClass += 'nokv-standard opacity-50'; // initial
+                } else if (isComputing && isPrefillPhase) {
+                    kvClass += 'kv-hot'; // computing prefill
+                } else {
+                    kvClass += 'kv-cached'; // cached forever after prefill
+                    kvIcon = '<i class="fa-solid fa-lock text-[10px] mr-1 opacity-50"></i>';
+                }
+
+                // No-KV Side styling
+                let nokvClass = 'token px-2 py-1 rounded-md border font-mono text-sm shadow-sm ';
+                if (currentStep === -1) {
+                    nokvClass += 'nokv-standard opacity-50';
+                } else if (isComputing) {
+                    nokvClass += 'nokv-hot'; // recomputes EVERY step
+                } else {
+                    nokvClass += 'nokv-standard';
+                }
+
+                kvTokensContainer.appendChild(createTokenEl(token, kvClass, kvIcon));
+                nokvTokensContainer.appendChild(createTokenEl(token, nokvClass, ''));
+            });
+
+            // Render Generated Tokens up to current step
+            for (let i = 0; i < currentStep; i++) {
+                const token = generatedTokens[i];
+                const isJustGenerated = (i === currentStep - 1);
+
+                // KV Side styling
+                let kvClass = 'token px-2 py-1 rounded-md border font-mono text-sm shadow-sm ';
+                let kvIcon = '';
+                if (isComputing && isJustGenerated) {
+                    kvClass += 'kv-hot'; // Computing the new token
+                } else {
+                    kvClass += 'kv-cached'; // Older tokens are cached
+                    kvIcon = '<i class="fa-solid fa-lock text-[10px] mr-1 opacity-50"></i>';
+                }
+
+                // No-KV Side styling
+                let nokvClass = 'token px-2 py-1 rounded-md border font-mono text-sm shadow-sm ';
+                if (isComputing) {
+                    nokvClass += 'nokv-hot'; // Recomputing EVERYTHING including previously generated
+                } else {
+                    nokvClass += 'nokv-standard';
+                }
+
+                // Make generated tokens stand out slightly from prompt
+                const prefix = '<span class="opacity-40 select-none mr-0.5">+</span>';
+                
+                kvTokensContainer.appendChild(createTokenEl(prefix + token, kvClass, kvIcon));
+                nokvTokensContainer.appendChild(createTokenEl(prefix + token, nokvClass, ''));
+            }
+
+            // Scroll to bottom
+            kvTokensContainer.scrollTop = kvTokensContainer.scrollHeight;
+            nokvTokensContainer.scrollTop = nokvTokensContainer.scrollHeight;
+
+            // Render Charts & Metrics
+            renderCharts();
+        }
+
+        // QKV Matrix Generator
+        function generateVectorHTML(token, baseColorClass) {
+            let html = `<div class="flex gap-[2px]" title="${token}">`;
+            let hash = 0;
+            for (let i = 0; i < token.length; i++) {
+                hash = token.charCodeAt(i) + ((hash << 5) - hash);
+            }
+            
+            // 8 components for our mock vector
+            for (let i = 0; i < 8; i++) {
+                const val = ((Math.abs(Math.sin(hash + i * 1.5)) * 80) + 20).toFixed(0); 
+                html += `<div class="w-[14px] h-[14px] rounded-sm ${baseColorClass}" style="opacity: ${val}%"></div>`;
+            }
+            html += `</div>`;
+            return html;
+        }
+
+        // Matrix View Update
+        function renderMatrixView() {
+            const container = document.getElementById('matrix-content');
+            
+            if (currentStep === -1) {
+                container.innerHTML = `
+                    <div class="border border-slate-800 border-dashed rounded-2xl flex flex-col items-center justify-center h-64 text-slate-500 bg-slate-900/30">
+                        <i class="fa-solid fa-layer-group text-3xl mb-3 opacity-50"></i>
+                        <p class="font-medium">Click "Next Step" to generate the initial snapshot.</p>
+                    </div>`;
+                return;
+            }
+
+            // Determine sequence for visualization context
+            const seq = currentStep === 0 ? promptTokens : promptTokens.concat(generatedTokens.slice(0, currentStep));
+            const currToken = seq[seq.length - 1];
+            const cacheTokens = seq.slice(0, -1);
+
+            const kCacheHtml = cacheTokens.map(t => `
+                <div class="flex items-center gap-3 mb-1">
+                    <div class="w-20 text-right truncate text-[10px] text-emerald-400 font-mono bg-slate-800/80 px-1 py-0.5 rounded">${t}</div>
+                    ${generateVectorHTML(t, 'bg-emerald-400')}
+                </div>
+            `).join('');
+
+            const vCacheHtml = cacheTokens.map(t => `
+                <div class="flex items-center gap-3 mb-1">
+                    <div class="w-20 text-right truncate text-[10px] text-purple-400 font-mono bg-slate-800/80 px-1 py-0.5 rounded">${t}</div>
+                    ${generateVectorHTML(t, 'bg-purple-400')}
+                </div>
+            `).join('');
+
+            const qHtml = generateVectorHTML(currToken, 'bg-blue-400');
+            const kHtml = generateVectorHTML(currToken, 'bg-emerald-400');
+            const vHtml = generateVectorHTML(currToken, 'bg-purple-400');
+
+            const activeBorderClass = isComputing 
+                ? 'border-amber-500/60 shadow-[0_0_20px_rgba(245,158,11,0.15)]' 
+                : 'border-slate-800';
+
+            container.innerHTML = `
+                <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                    
+                    <!-- 1. Current Token & QKV Projections -->
+                    <div class="bg-slate-900/60 border ${activeBorderClass} rounded-xl p-6 shadow-inner transition-all duration-300 flex flex-col">
+                        <div class="flex items-center gap-3 mb-6">
+                            <div class="w-10 h-10 rounded-lg bg-blue-500/20 text-blue-400 border border-blue-500/30 flex items-center justify-center text-lg"><i class="fa-solid fa-arrow-right-to-bracket"></i></div>
+                            <div>
+                                <h3 class="text-slate-200 font-semibold text-sm uppercase tracking-wider">1. Current Input</h3>
+                                <p class="text-[10px] text-slate-500">Vector Projections</p>
+                            </div>
+                        </div>
+                        
+                        <div class="mb-6 p-4 bg-slate-800/50 rounded-lg border border-slate-700/50 text-center flex flex-col items-center justify-center relative">
+                            <span class="text-xs text-slate-400 block mb-2 font-medium">Processing Token</span>
+                            <span class="font-mono text-white bg-slate-900 px-3 py-1.5 rounded border border-slate-600 shadow-sm">${currToken}</span>
+                        </div>
+
+                        <div class="space-y-5 mt-auto bg-slate-950/50 p-4 rounded-lg border border-slate-800/50">
+                            <div class="flex flex-col gap-1.5">
+                                <span class="text-xs text-slate-400 font-medium flex justify-between"><span>Query (Q)</span></span>
+                                <div class="flex items-center gap-3">
+                                    <span class="text-[10px] font-mono bg-slate-800 text-slate-300 px-1.5 py-0.5 rounded border border-slate-700">W_q</span>
+                                    <i class="fa-solid fa-arrow-right text-[10px] text-slate-600"></i>
+                                    ${qHtml}
+                                </div>
+                            </div>
+                            <div class="flex flex-col gap-1.5">
+                                <span class="text-xs text-slate-400 font-medium flex justify-between"><span>Key (K)</span> <span class="text-emerald-500 text-[10px]"><i class="fa-solid fa-database mr-1"></i>To Cache</span></span>
+                                <div class="flex items-center gap-3">
+                                    <span class="text-[10px] font-mono bg-slate-800 text-slate-300 px-1.5 py-0.5 rounded border border-slate-700">W_k</span>
+                                    <i class="fa-solid fa-arrow-right text-[10px] text-slate-600"></i>
+                                    ${kHtml}
+                                </div>
+                            </div>
+                            <div class="flex flex-col gap-1.5">
+                                <span class="text-xs text-slate-400 font-medium flex justify-between"><span>Value (V)</span> <span class="text-purple-500 text-[10px]"><i class="fa-solid fa-database mr-1"></i>To Cache</span></span>
+                                <div class="flex items-center gap-3">
+                                    <span class="text-[10px] font-mono bg-slate-800 text-slate-300 px-1.5 py-0.5 rounded border border-slate-700">W_v</span>
+                                    <i class="fa-solid fa-arrow-right text-[10px] text-slate-600"></i>
+                                    ${vHtml}
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 2. KV Cache -->
+                    <div class="bg-slate-900/60 border ${activeBorderClass} rounded-xl p-6 shadow-inner transition-all duration-300 flex flex-col">
+                        <div class="flex items-center gap-3 mb-6">
+                            <div class="w-10 h-10 rounded-lg bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 flex items-center justify-center text-lg"><i class="fa-solid fa-database"></i></div>
+                            <div>
+                                <h3 class="text-slate-200 font-semibold text-sm uppercase tracking-wider">2. KV Cache Store</h3>
+                                <p class="text-[10px] text-slate-500">Historical Vectors</p>
+                            </div>
+                        </div>
+
+                        <div class="space-y-6 flex-1 flex flex-col">
+                            <!-- K-Cache block -->
+                            <div class="flex-1 bg-slate-950/50 p-3 rounded-lg border border-slate-800/50 flex flex-col h-40">
+                                <div class="text-[11px] font-semibold text-emerald-400 mb-3 border-b border-emerald-900/50 pb-1.5 uppercase tracking-wide flex justify-between">
+                                    <span>K-Cache Matrix</span>
+                                    <span class="text-slate-500">Size: ${seq.length}</span>
+                                </div>
+                                <div class="flex flex-col gap-1 overflow-y-auto pr-2 custom-scrollbar flex-1">
+                                    ${kCacheHtml || '<div class="text-xs text-slate-600 italic py-2 text-center w-full">Empty (first token)</div>'}
+                                    <div class="flex items-center gap-3 mt-1 bg-emerald-900/30 p-1.5 rounded border border-emerald-800/60 relative overflow-hidden">
+                                        <div class="w-20 text-right truncate text-[10px] text-white font-mono bg-emerald-500/20 px-1 py-0.5 rounded z-10">${currToken}</div>
+                                        <div class="z-10">${kHtml}</div>
+                                        <span class="text-[9px] font-bold text-emerald-400 ml-auto z-10 ${isComputing ? 'animate-pulse' : ''}">NEW</span>
+                                        ${isComputing ? '<div class="absolute inset-0 bg-emerald-500/10 animate-[shimmer_1s_infinite]"></div>' : ''}
+                                    </div>
+                                </div>
+                            </div>
+                            
+                            <!-- V-Cache block -->
+                            <div class="flex-1 bg-slate-950/50 p-3 rounded-lg border border-slate-800/50 flex flex-col h-40">
+                                <div class="text-[11px] font-semibold text-purple-400 mb-3 border-b border-purple-900/50 pb-1.5 uppercase tracking-wide flex justify-between">
+                                    <span>V-Cache Matrix</span>
+                                    <span class="text-slate-500">Size: ${seq.length}</span>
+                                </div>
+                                <div class="flex flex-col gap-1 overflow-y-auto pr-2 custom-scrollbar flex-1">
+                                    ${vCacheHtml || '<div class="text-xs text-slate-600 italic py-2 text-center w-full">Empty (first token)</div>'}
+                                    <div class="flex items-center gap-3 mt-1 bg-purple-900/30 p-1.5 rounded border border-purple-800/60 relative overflow-hidden">
+                                        <div class="w-20 text-right truncate text-[10px] text-white font-mono bg-purple-500/20 px-1 py-0.5 rounded z-10">${currToken}</div>
+                                        <div class="z-10">${vHtml}</div>
+                                        <span class="text-[9px] font-bold text-purple-400 ml-auto z-10 ${isComputing ? 'animate-pulse' : ''}">NEW</span>
+                                        ${isComputing ? '<div class="absolute inset-0 bg-purple-500/10 animate-[shimmer_1s_infinite]"></div>' : ''}
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 3. Attention -->
+                    <div class="bg-slate-900/60 border ${activeBorderClass} rounded-xl p-6 shadow-inner flex flex-col transition-all duration-300">
+                        <div class="flex items-center gap-3 mb-6">
+                            <div class="w-10 h-10 rounded-lg bg-amber-500/20 text-amber-400 border border-amber-500/30 flex items-center justify-center text-lg"><i class="fa-solid fa-layer-group"></i></div>
+                            <div>
+                                <h3 class="text-slate-200 font-semibold text-sm uppercase tracking-wider">3. Attention Math</h3>
+                                <p class="text-[10px] text-slate-500">Scaled Dot-Product</p>
+                            </div>
+                        </div>
+
+                        <div class="flex-1 flex flex-col gap-5 justify-center">
+                            
+                            <!-- Step A -->
+                            <div class="bg-slate-950/50 border border-slate-800/80 rounded-lg p-4 relative">
+                                ${isComputing ? '<div class="absolute inset-0 border border-amber-500/30 rounded-lg animate-pulse"></div>' : ''}
+                                <div class="text-[11px] text-slate-400 mb-3 font-semibold tracking-wide">A. Match Query to Past Keys</div>
+                                <div class="flex items-center justify-between bg-slate-900 p-2 rounded border border-slate-800">
+                                    <div class="flex flex-col items-center gap-1">
+                                        <span class="text-[9px] text-blue-400 font-mono">Q_current</span>
+                                        ${qHtml}
+                                    </div>
+                                    <i class="fa-solid fa-xmark text-slate-600 text-sm"></i>
+                                    <div class="flex flex-col items-center gap-1">
+                                        <span class="text-[9px] text-emerald-400 font-mono">K_Cache^T</span>
+                                        <div class="h-[14px] w-12 bg-emerald-900/40 border border-emerald-800/60 rounded flex items-center justify-center"><span class="text-[8px] text-emerald-500">Matrix</span></div>
+                                    </div>
+                                    <i class="fa-solid fa-equals text-slate-600 text-sm"></i>
+                                    <div class="flex flex-col items-center gap-1">
+                                        <span class="text-[9px] text-amber-400 font-mono">Scores</span>
+                                        <div class="h-[14px] w-10 bg-amber-900/40 border border-amber-800/60 rounded flex items-center justify-center"><span class="text-[8px] text-amber-500">Vector</span></div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="flex justify-center -my-1 relative z-10">
+                                <div class="bg-slate-800 w-8 h-8 rounded-full flex items-center justify-center border border-slate-700 shadow-lg">
+                                    <i class="fa-solid fa-arrow-down text-slate-400 text-xs"></i>
+                                </div>
+                            </div>
+
+                            <!-- Step B -->
+                            <div class="bg-slate-950/50 border border-slate-800/80 rounded-lg p-4 relative">
+                                ${isComputing ? '<div class="absolute inset-0 border border-amber-500/30 rounded-lg animate-pulse" style="animation-delay: 200ms"></div>' : ''}
+                                <div class="text-[11px] text-slate-400 mb-3 font-semibold tracking-wide">B. Weight Values & Output</div>
+                                <div class="flex items-center justify-between bg-slate-900 p-2 rounded border border-slate-800">
+                                    <div class="flex flex-col items-center gap-1">
+                                        <span class="text-[9px] text-amber-400 font-mono">Scores</span>
+                                        <div class="h-[14px] w-10 bg-amber-900/40 border border-amber-800/60 rounded flex items-center justify-center"><span class="text-[8px] text-amber-500">Vector</span></div>
+                                    </div>
+                                    <i class="fa-solid fa-xmark text-slate-600 text-sm"></i>
+                                    <div class="flex flex-col items-center gap-1">
+                                        <span class="text-[9px] text-purple-400 font-mono">V_Cache</span>
+                                        <div class="h-[14px] w-12 bg-purple-900/40 border border-purple-800/60 rounded flex items-center justify-center"><span class="text-[8px] text-purple-500">Matrix</span></div>
+                                    </div>
+                                    <i class="fa-solid fa-arrow-right text-slate-600 text-sm"></i>
+                                    <div class="flex flex-col items-center gap-1">
+                                        <span class="text-[9px] text-slate-300 font-mono">Result</span>
+                                        <div class="h-[14px] w-[14px] bg-gradient-to-br from-indigo-500 to-purple-500 rounded border border-indigo-400/50 shadow-[0_0_8px_rgba(99,102,241,0.4)]"></div>
+                                    </div>
+                                </div>
+                            </div>
+                            
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+
+        function createTokenEl(textHTML, className, iconHTML) {
+            const el = document.createElement('div');
+            el.className = className;
+            el.innerHTML = `${iconHTML}${textHTML.replace(/ /g, '&nbsp;')}`;
+            return el;
+        }
+
+        function renderCharts() {
+            // Update Totals
+            kvTotalOpsEl.textContent = totalKvOps.toLocaleString();
+            nokvTotalOpsEl.textContent = totalNokvOps.toLocaleString();
+
+            // Update Memory Footprint
+            let kvMem = 0;
+            let nokvMem = 0;
+            if (currentStep >= 0) {
+                kvMem = (promptTokens.length + currentStep) * MEMORY_PER_TOKEN_MB;
+                nokvMem = 0; // Without cache, no historical token memory is stored
+            }
+            const maxMem = (promptTokens.length + generatedTokens.length) * MEMORY_PER_TOKEN_MB;
+
+            kvMemoryVal.textContent = kvMem.toFixed(1) + ' MB';
+            kvMemoryBar.style.width = `${(kvMem / maxMem) * 100}%`;
+            
+            nokvMemoryVal.textContent = nokvMem.toFixed(1) + ' MB';
+            nokvMemoryBar.style.width = '0%';
+
+            // Build KV Chart
+            kvChartContainer.innerHTML = '';
+            kvOpsHistory.forEach((cost, idx) => {
+                const heightPct = Math.max(5, (cost / maxChartHeight) * 100);
+                const bar = document.createElement('div');
+                const isPrefill = idx === 0;
+                bar.className = `chart-bar flex-1 rounded-t-sm ${isPrefill ? 'bg-amber-400' : 'bg-emerald-500'}`;
+                bar.style.height = `${heightPct}%`;
+                bar.title = `Step ${idx}: ${cost} ops`;
+                kvChartContainer.appendChild(bar);
+            });
+
+            // Build No-KV Chart
+            nokvChartContainer.innerHTML = '';
+            nokvOpsHistory.forEach((cost, idx) => {
+                const heightPct = Math.max(5, (cost / maxChartHeight) * 100);
+                const bar = document.createElement('div');
+                const isPrefill = idx === 0;
+                bar.className = `chart-bar flex-1 rounded-t-sm ${isPrefill ? 'bg-amber-400' : 'bg-rose-500'}`;
+                bar.style.height = `${heightPct}%`;
+                bar.title = `Step ${idx}: ${cost} ops`;
+                nokvChartContainer.appendChild(bar);
+            });
+        }
+
+        // Auto Run Controls
+        function toggleAuto() {
+            if (isAutoRunning) {
+                stopAuto();
+            } else {
+                if (currentStep >= generatedTokens.length) init(); // restart if finished
+                startAuto();
+            }
+        }
+
+        function startAuto() {
+            isAutoRunning = true;
+            btnAuto.innerHTML = '<i class="fa-solid fa-pause text-sm"></i> Pause Auto';
+            btnAuto.classList.replace('bg-indigo-600', 'bg-amber-600');
+            btnAuto.classList.replace('hover:bg-indigo-500', 'hover:bg-amber-500');
+            btnAuto.classList.replace('shadow-indigo-900/40', 'shadow-amber-900/40');
+            btnStep.disabled = true;
+            btnStep.classList.add('opacity-50');
+            
+            // Initial step immediately, then interval
+            nextStep();
+            autoInterval = setInterval(() => {
+                if (!isComputing) nextStep();
+            }, 800); // 800ms cycle (500ms compute + 300ms rest)
+        }
+
+        function stopAuto() {
+            isAutoRunning = false;
+            clearInterval(autoInterval);
+            btnAuto.innerHTML = '<i class="fa-solid fa-play text-sm"></i> Auto Run';
+            btnAuto.classList.replace('bg-amber-600', 'bg-indigo-600');
+            btnAuto.classList.replace('hover:bg-amber-500', 'hover:bg-indigo-500');
+            btnAuto.classList.replace('shadow-amber-900/40', 'shadow-indigo-900/40');
+            if (currentStep < generatedTokens.length) {
+                btnStep.disabled = false;
+                btnStep.classList.remove('opacity-50');
+            }
+        }
+
+        // Event Listeners
+        btnStep.addEventListener('click', () => {
+            if (!isComputing) nextStep();
+        });
+        btnAuto.addEventListener('click', toggleAuto);
+        btnReset.addEventListener('click', init);
+
+        // Bootstrap
+        window.addEventListener('DOMContentLoaded', init);
+
+    </script>
+</body>
+</html>

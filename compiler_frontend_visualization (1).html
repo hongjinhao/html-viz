@@ -1,0 +1,694 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Compiler Frontend Visualization</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;600&family=Inter:wght@400;500;600&display=swap');
+
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #0f172a;
+            color: #f8fafc;
+            overflow: hidden;
+            margin: 0;
+            padding: 0;
+        }
+
+        .font-mono {
+            font-family: 'Fira Code', monospace;
+        }
+
+        /* Canvas scaling wrapper */
+        #canvas-wrapper {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+
+        #canvas {
+            position: relative;
+            width: 1000px;
+            height: 600px;
+            transform-origin: center center;
+            transition: transform 0.3s ease;
+        }
+
+        /* Abstract Node Styles */
+        .ast-node {
+            position: absolute;
+            transform: translate(-50%, -50%);
+            padding: 0.75rem 1.25rem;
+            border-radius: 0.75rem;
+            font-weight: 600;
+            font-size: 1.1rem;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.5);
+            transition: all 0.8s cubic-bezier(0.4, 0, 0.2, 1);
+            z-index: 10;
+            border: 2px solid transparent;
+            opacity: 0;
+        }
+
+        .node-id { background: linear-gradient(135deg, #3b82f6, #2563eb); }
+        .node-op { background: linear-gradient(135deg, #8b5cf6, #7c3aed); }
+        .node-num { background: linear-gradient(135deg, #10b981, #059669); }
+        .node-func { background: linear-gradient(135deg, #f59e0b, #d97706); }
+
+        /* SVG Line drawing animation */
+        svg {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 1;
+            pointer-events: none;
+        }
+
+        path.edge {
+            fill: none;
+            stroke: #475569;
+            stroke-width: 3;
+            transition: stroke 0.3s ease;
+        }
+
+        /* Specific animations */
+        .fade-in { opacity: 1 !important; }
+        .fade-out { opacity: 0 !important; }
+        
+        .highlight-glow {
+            box-shadow: 0 0 20px 5px rgba(255, 255, 255, 0.4) !important;
+            transform: translate(-50%, -50%) scale(1.1) !important;
+        }
+
+        .error-pulse {
+            border-color: #ef4444 !important;
+            box-shadow: 0 0 20px 5px rgba(239, 68, 68, 0.6) !important;
+            animation: shake 0.5s;
+        }
+
+        @keyframes shake {
+            0%, 100% { transform: translate(-50%, -50%); }
+            25% { transform: translate(-55%, -50%); }
+            50% { transform: translate(-45%, -50%); }
+            75% { transform: translate(-55%, -50%); }
+        }
+
+        .code-box {
+            background-color: #1e293b;
+            border: 1px solid #334155;
+            border-radius: 0.75rem;
+            padding: 1rem;
+            box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.5);
+            position: absolute;
+            transition: all 0.5s ease;
+            opacity: 0;
+            z-index: 20;
+        }
+
+        .ir-line {
+            opacity: 0;
+            transform: translateX(-10px);
+            transition: all 0.3s ease;
+        }
+
+        /* Sidebar Item States */
+        .step-item.active {
+            background-color: #1e293b;
+            border-left: 4px solid #3b82f6;
+        }
+        .step-item.completed .step-icon {
+            background-color: #3b82f6;
+            color: white;
+        }
+    </style>
+</head>
+<body class="flex h-screen w-screen selection:bg-blue-500/30">
+
+    <!-- Sidebar Navigation -->
+    <aside class="w-80 bg-slate-900 border-r border-slate-800 flex flex-col z-50 shadow-2xl relative">
+        <div class="p-6 border-b border-slate-800">
+            <h1 class="text-2xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-blue-400 to-purple-500">
+                Compiler Frontend
+            </h1>
+            <p class="text-slate-400 text-sm mt-2">Visualizing the analysis phase</p>
+        </div>
+
+        <div class="flex-1 overflow-y-auto p-4 space-y-2" id="sidebar-steps">
+            <!-- Steps generated dynamically -->
+        </div>
+
+        <div class="p-6 border-t border-slate-800 flex justify-between gap-3">
+            <button id="btn-prev" class="flex-1 py-2 px-4 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 font-medium transition disabled:opacity-50 disabled:cursor-not-allowed">
+                Previous
+            </button>
+            <button id="btn-next" class="flex-1 py-2 px-4 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-medium transition disabled:opacity-50 disabled:cursor-not-allowed shadow-lg shadow-blue-600/20">
+                Next Step
+            </button>
+        </div>
+    </aside>
+
+    <!-- Main Content Area -->
+    <main class="flex-1 relative flex flex-col bg-[radial-gradient(ellipse_at_top_right,_var(--tw-gradient-stops))] from-slate-800 via-slate-900 to-black overflow-hidden">
+        
+        <!-- Explanation Header -->
+        <header class="absolute top-0 left-0 w-full p-8 text-center z-40 transition-opacity duration-500" id="phase-header">
+            <h2 class="text-3xl font-bold text-white mb-2" id="phase-title">Introduction</h2>
+            <p class="text-slate-400 text-lg max-w-2xl mx-auto" id="phase-desc">Click 'Next Step' to see how a compiler breaks down a mathematical statement.</p>
+        </header>
+
+        <!-- Visualization Canvas -->
+        <div id="canvas-wrapper">
+            <div id="canvas">
+                <svg id="lines-layer"></svg>
+                <div id="nodes-layer" class="w-full h-full relative font-mono"></div>
+            </div>
+        </div>
+
+    </main>
+
+    <script>
+        // --- DATA & CONFIGURATION ---
+        const sourceCode = "position = initial + rate * 60";
+        
+        const phases = [
+            {
+                id: 'intro',
+                title: 'Source Code',
+                desc: 'The compiler frontend takes a high-level source string and translates it into an intermediate representation.',
+                sidebar: 'Start'
+            },
+            {
+                id: 'lexer',
+                title: 'Lexical Analysis (Scanner)',
+                desc: 'The scanner reads characters left-to-right and groups them into meaningful "Tokens" (Identifiers, Operators, Numbers).',
+                sidebar: 'Lexical Analysis'
+            },
+            {
+                id: 'parser',
+                title: 'Syntax Analysis (Parser)',
+                desc: 'The parser takes the token stream and organizes it into a logical hierarchy called an Abstract Syntax Tree (AST) based on grammar rules (e.g., PEMDAS).',
+                sidebar: 'Syntax Analysis'
+            },
+            {
+                id: 'semantic',
+                title: 'Semantic Analysis',
+                desc: 'Checks for semantic correctness. Here, it notices multiplying a float (rate) by an int (60). It optimizes by adding an explicit type conversion.',
+                sidebar: 'Semantic Analysis'
+            },
+            {
+                id: 'ir',
+                title: 'Intermediate Representation (IR)',
+                desc: 'The AST is traversed to generate a platform-independent Intermediate Representation (like 3-address code) and a Symbol Table.',
+                sidebar: 'IR Generation'
+            }
+        ];
+
+        // Tree Node Configuration (Coordinates for 1000x600 canvas)
+        const nodesData = {
+            'eq': { id: 'eq', text: '=', type: 'op', x: 400, y: 80, tokenX: 230 },
+            'pos': { id: 'pos', text: 'id(position)', type: 'id', x: 200, y: 180, tokenX: 100 },
+            'plus': { id: 'plus', text: '+', type: 'op', x: 600, y: 180, tokenX: 400 },
+            'init': { id: 'init', text: 'id(initial)', type: 'id', x: 450, y: 280, tokenX: 550 },
+            'mult': { id: 'mult', text: '*', type: 'op', x: 750, y: 280, tokenX: 700 },
+            'rate': { id: 'rate', text: 'id(rate)', type: 'id', x: 650, y: 380, tokenX: 830 },
+            'num': { id: 'num', text: 'num(60)', type: 'num', x: 850, y: 380, tokenX: 940 },
+            'itf': { id: 'itf', text: 'inttofloat', type: 'func', x: 850, y: 380, tokenX: null } // Spawned later
+        };
+
+        const treeEdges = [
+            { from: 'eq', to: 'pos' },
+            { from: 'eq', to: 'plus' },
+            { from: 'plus', to: 'init' },
+            { from: 'plus', to: 'mult' },
+            { from: 'mult', to: 'rate' },
+            { from: 'mult', to: 'num', id: 'edge-num' } // ID added for manipulation
+        ];
+
+        // --- STATE MANAGEMENT ---
+        let currentStep = 0;
+        let animVer = 0; // Animation Cancellation Token
+
+        const canvas = document.getElementById('canvas');
+        const nodesLayer = document.getElementById('nodes-layer');
+        const linesLayer = document.getElementById('lines-layer');
+        const btnNext = document.getElementById('btn-next');
+        const btnPrev = document.getElementById('btn-prev');
+
+        // --- UTILITIES ---
+        const delay = ms => new Promise(res => setTimeout(res, ms));
+
+        function appendSymbolTable(step) {
+            const stBox = document.createElement('div');
+            stBox.id = 'symbol-table-box';
+            stBox.className = 'code-box right-0 top-6 w-64 z-30';
+            
+            let tType = step >= 3 ? 'float' : '???';
+            let tClass = step >= 3 ? 'text-purple-300' : 'text-slate-500';
+
+            stBox.innerHTML = `
+                <div class="text-slate-400 text-xs mb-2 uppercase tracking-wider font-bold border-b border-slate-700 pb-1 flex justify-between">
+                    <span>Symbol Table</span>
+                    <span>Type</span>
+                </div>
+                <div id="sym-pos" class="flex justify-between text-sm py-1 border-b border-slate-800"><span class="text-blue-400 font-mono">position</span><span class="${tClass} font-mono type-label transition-colors duration-500">${tType}</span></div>
+                <div id="sym-init" class="flex justify-between text-sm py-1 border-b border-slate-800"><span class="text-blue-400 font-mono">initial</span><span class="${tClass} font-mono type-label transition-colors duration-500">${tType}</span></div>
+                <div id="sym-rate" class="flex justify-between text-sm py-1"><span class="text-blue-400 font-mono">rate</span><span class="${tClass} font-mono type-label transition-colors duration-500">${tType}</span></div>
+            `;
+            
+            stBox.style.opacity = 1;
+            nodesLayer.appendChild(stBox);
+            return stBox;
+        }
+
+        function scaleCanvas() {
+            const wrapper = document.getElementById('canvas-wrapper');
+            // Base dimensions 1000x600
+            const scaleX = wrapper.clientWidth / 1000;
+            const scaleY = (wrapper.clientHeight - 100) / 600; // -100 for header
+            const scale = Math.min(scaleX, scaleY) * 0.95; // 95% to leave breathing room
+            canvas.style.transform = `scale(${scale})`;
+        }
+
+        window.addEventListener('resize', scaleCanvas);
+
+        function drawLine(idFrom, idTo, edgeId = null) {
+            const n1 = nodesData[idFrom];
+            const n2 = nodesData[idTo];
+            
+            const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+            path.setAttribute("class", "edge");
+            if (edgeId) path.setAttribute("id", edgeId);
+            
+            // Calculate distance for animation
+            const length = Math.sqrt(Math.pow(n2.x - n1.x, 2) + Math.pow(n2.y - n1.y, 2));
+            
+            path.setAttribute("d", `M ${n1.x} ${n1.y} L ${n2.x} ${n2.y}`);
+            path.style.strokeDasharray = length;
+            path.style.strokeDashoffset = length;
+            
+            linesLayer.appendChild(path);
+            
+            // Trigger reflow and animate
+            path.getBoundingClientRect();
+            path.style.transition = 'stroke-dashoffset 0.6s ease-in-out';
+            path.style.strokeDashoffset = 0;
+            return path;
+        }
+
+        function createDOMNode(nodeKey) {
+            const data = nodesData[nodeKey];
+            const el = document.createElement('div');
+            el.id = `node-${nodeKey}`;
+            el.className = `ast-node node-${data.type}`;
+            el.innerHTML = data.text;
+            return el;
+        }
+
+        function resetCanvas() {
+            animVer++; // Cancel pending animations
+            nodesLayer.innerHTML = '';
+            linesLayer.innerHTML = '';
+            canvas.style.transform = canvas.style.transform.replace(/translateX\([^)]+\)/, 'translateX(0)');
+        }
+
+        function updateSidebar() {
+            const sidebar = document.getElementById('sidebar-steps');
+            sidebar.innerHTML = '';
+            phases.forEach((phase, index) => {
+                const isActive = index === currentStep;
+                const isCompleted = index < currentStep;
+                
+                let iconColor = 'bg-slate-700 text-slate-400';
+                if (isActive) iconColor = 'bg-blue-600 text-white shadow-[0_0_10px_rgba(59,130,246,0.5)]';
+                else if (isCompleted) iconColor = 'bg-blue-900 text-blue-300';
+
+                sidebar.innerHTML += `
+                    <div class="step-item p-3 rounded-lg cursor-pointer transition flex items-center gap-3 ${isActive ? 'active' : 'hover:bg-slate-800'}" onclick="goToStep(${index})">
+                        <div class="step-icon w-8 h-8 rounded-full flex items-center justify-center font-bold text-sm ${iconColor} transition-all">
+                            ${isCompleted ? '✓' : index}
+                        </div>
+                        <span class="${isActive ? 'text-white font-semibold' : 'text-slate-400'}">${phase.sidebar}</span>
+                    </div>
+                `;
+            });
+
+            document.getElementById('phase-title').innerText = phases[currentStep].title;
+            document.getElementById('phase-desc').innerText = phases[currentStep].desc;
+
+            btnPrev.disabled = currentStep === 0;
+            btnNext.disabled = currentStep === phases.length - 1;
+        }
+
+        // --- PHASE RUNNERS ---
+
+        async function runIntro(v) {
+            const container = document.createElement('div');
+            container.className = 'absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 text-5xl font-mono font-bold whitespace-nowrap text-slate-300';
+            nodesLayer.appendChild(container);
+
+            container.innerHTML = sourceCode;
+            container.style.opacity = 0;
+            
+            await delay(100);
+            if(v !== animVer) return;
+            container.style.transition = 'opacity 1s ease';
+            container.style.opacity = 1;
+        }
+
+        async function runLexer(v) {
+            // Source string at top
+            const srcBox = document.createElement('div');
+            srcBox.className = 'absolute top-10 left-1/2 -translate-x-1/2 text-4xl font-mono font-bold text-slate-300 flex gap-2';
+            nodesLayer.appendChild(srcBox);
+
+            const words = ["position", "=", "initial", "+", "rate", "*", "60"];
+            const tokenKeys = ['pos', 'eq', 'init', 'plus', 'rate', 'mult', 'num'];
+            
+            words.forEach(w => {
+                const span = document.createElement('span');
+                span.innerText = w;
+                span.className = 'transition-colors duration-300';
+                srcBox.appendChild(span);
+            });
+
+            // Token stream container at bottom
+            const tokenStream = document.createElement('div');
+            tokenStream.className = 'absolute bottom-20 w-full flex justify-center gap-4 items-center';
+            nodesLayer.appendChild(tokenStream);
+            
+            // Setup Symbol Table container
+            const stBox = document.createElement('div');
+            stBox.id = 'symbol-table-box';
+            stBox.className = 'code-box right-0 top-6 w-64 z-30';
+            stBox.innerHTML = `<div class="text-slate-400 text-xs mb-2 uppercase tracking-wider font-bold border-b border-slate-700 pb-1 flex justify-between"><span>Symbol Table</span><span>Type</span></div>`;
+            nodesLayer.appendChild(stBox);
+            setTimeout(() => stBox.style.opacity = 1, 100);
+
+            await delay(500);
+            if(v !== animVer) return;
+
+            for (let i = 0; i < words.length; i++) {
+                if(v !== animVer) return;
+                
+                // Highlight source word
+                srcBox.children[i].classList.add('text-blue-400', 'drop-shadow-[0_0_8px_rgba(96,165,250,0.8)]');
+                
+                // Create Token
+                const nodeKey = tokenKeys[i];
+                const data = nodesData[nodeKey];
+                const token = createDOMNode(nodeKey);
+                
+                token.style.position = 'relative';
+                token.style.transform = 'translate(0, 50px)';
+                tokenStream.appendChild(token);
+
+                // Add to Symbol table if identifier
+                if (['pos', 'init', 'rate'].includes(nodeKey)) {
+                    const row = document.createElement('div');
+                    row.className = 'flex justify-between text-sm py-1 border-b border-slate-800 opacity-0 transform translate-x-4 transition-all duration-300';
+                    row.innerHTML = `<span class="text-blue-400 font-mono">${words[i]}</span><span class="text-slate-500 font-mono">???</span>`;
+                    stBox.appendChild(row);
+                    setTimeout(() => {
+                        row.style.opacity = 1;
+                        row.style.transform = 'translate-x-0';
+                    }, 50);
+                }
+                
+                // Animate Token in
+                await delay(50);
+                token.classList.add('fade-in');
+                token.style.transform = 'translate(0, 0)';
+                
+                await delay(400);
+                srcBox.children[i].classList.remove('text-blue-400', 'drop-shadow-[0_0_8px_rgba(96,165,250,0.8)]');
+                srcBox.children[i].classList.add('text-slate-600');
+            }
+        }
+
+        async function runParser(v) {
+            appendSymbolTable(2);
+
+            // Setup initial token row
+            const tokenKeys = ['pos', 'eq', 'init', 'plus', 'rate', 'mult', 'num'];
+            const elements = {};
+
+            tokenKeys.forEach(k => {
+                const el = createDOMNode(k);
+                // Position horizontally like the end of lexer
+                el.style.left = `${nodesData[k].tokenX}px`;
+                el.style.top = '500px';
+                el.classList.add('fade-in');
+                nodesLayer.appendChild(el);
+                elements[k] = el;
+            });
+
+            await delay(800);
+            if(v !== animVer) return;
+
+            // Animate to Tree positions
+            tokenKeys.forEach(k => {
+                const el = elements[k];
+                el.style.left = `${nodesData[k].x}px`;
+                el.style.top = `${nodesData[k].y}px`;
+            });
+
+            await delay(1000);
+            if(v !== animVer) return;
+
+            // Draw connecting lines
+            for (const edge of treeEdges) {
+                if(v !== animVer) return;
+                drawLine(edge.from, edge.to);
+                await delay(200);
+            }
+        }
+
+        async function runSemantic(v) {
+            // Draw full tree instantly
+            const tokenKeys = ['pos', 'eq', 'init', 'plus', 'rate', 'mult', 'num'];
+            tokenKeys.forEach(k => {
+                const el = createDOMNode(k);
+                el.style.left = `${nodesData[k].x}px`;
+                el.style.top = `${nodesData[k].y}px`;
+                el.classList.add('fade-in');
+                nodesLayer.appendChild(el);
+            });
+            treeEdges.forEach(e => drawLine(e.from, e.to, e.id));
+
+            // Symbol Table Box
+            const stBox = appendSymbolTable(2);
+
+            await delay(800);
+            if(v !== animVer) return;
+
+            // Animate Semantic Type Resolution
+            stBox.classList.add('highlight-glow');
+            const originalDesc = document.getElementById('phase-desc').innerText;
+            document.getElementById('phase-desc').innerText = "Semantic Analysis: Resolving variable types and populating metadata...";
+            
+            stBox.querySelectorAll('.type-label').forEach(el => {
+                el.className = 'text-purple-300 font-mono type-label transition-colors duration-500';
+                el.innerText = 'float';
+            });
+
+            await delay(1000);
+            if(v !== animVer) return;
+            stBox.classList.remove('highlight-glow');
+            document.getElementById('phase-desc').innerText = originalDesc;
+
+            await delay(800);
+            if(v !== animVer) return;
+
+            // Highlight rate and 60
+            const numNode = document.getElementById('node-num');
+            const rateNode = document.getElementById('node-rate');
+            
+            rateNode.classList.add('highlight-glow');
+            await delay(500);
+            if(v !== animVer) return;
+            rateNode.classList.remove('highlight-glow');
+
+            numNode.classList.add('error-pulse');
+            
+            // Error tooltip
+            const tooltip = document.createElement('div');
+            tooltip.className = 'absolute bg-red-600 text-white text-xs px-2 py-1 rounded top-[-30px] left-1/2 -translate-x-1/2 whitespace-nowrap shadow-lg transition-opacity duration-300';
+            tooltip.innerText = 'Type mismatch: int != float';
+            numNode.appendChild(tooltip);
+
+            await delay(1500);
+            if(v !== animVer) return;
+
+            // Fix the error by injecting coercion
+            numNode.classList.remove('error-pulse');
+            tooltip.style.opacity = 0;
+            
+            // Move 60 down
+            const newNumY = 480;
+            numNode.style.top = `${newNumY}px`;
+            
+            // Fade in inttofloat
+            const itfNode = createDOMNode('itf');
+            itfNode.style.left = `${nodesData.itf.x}px`;
+            itfNode.style.top = `${nodesData.itf.y}px`;
+            nodesLayer.appendChild(itfNode);
+            
+            // Update line logic
+            const oldLine = document.getElementById('edge-num');
+            if(oldLine) oldLine.style.opacity = 0;
+
+            await delay(500);
+            if(v !== animVer) return;
+            itfNode.classList.add('fade-in');
+
+            // Draw new lines
+            drawLine('mult', 'itf');
+            
+            // Line from itf to num needs custom coordinates since num moved dynamically
+            const n1 = nodesData['itf'];
+            const n2 = {x: nodesData['num'].x, y: newNumY};
+            const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+            path.setAttribute("class", "edge");
+            path.setAttribute("d", `M ${n1.x} ${n1.y} L ${n2.x} ${n2.y}`);
+            linesLayer.appendChild(path);
+        }
+
+        async function runIR(v) {
+            // Draw Semantic Tree instantly (Shifted left via canvas transform)
+            canvas.style.transform = canvas.style.transform + ' translateX(-150px)';
+            
+            const tokenKeys = ['pos', 'eq', 'init', 'plus', 'rate', 'mult'];
+            tokenKeys.forEach(k => {
+                const el = createDOMNode(k);
+                el.style.left = `${nodesData[k].x}px`;
+                el.style.top = `${nodesData[k].y}px`;
+                el.classList.add('fade-in');
+                nodesLayer.appendChild(el);
+            });
+
+            // Reconstruct Semantic modification
+            const itf = createDOMNode('itf');
+            itf.style.left = `${nodesData.itf.x}px`;
+            itf.style.top = `${nodesData.itf.y}px`;
+            itf.classList.add('fade-in');
+            nodesLayer.appendChild(itf);
+
+            const num = createDOMNode('num');
+            num.style.left = `${nodesData.num.x}px`;
+            num.style.top = `480px`;
+            num.classList.add('fade-in');
+            nodesLayer.appendChild(num);
+
+            // Draw Lines
+            treeEdges.forEach(e => {
+                if(e.id !== 'edge-num') drawLine(e.from, e.to);
+            });
+            drawLine('mult', 'itf');
+            
+            const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+            path.setAttribute("class", "edge");
+            path.setAttribute("d", `M ${nodesData.itf.x} ${nodesData.itf.y} L ${nodesData.num.x} 480`);
+            linesLayer.appendChild(path);
+
+            const stBox = appendSymbolTable(4);
+            stBox.style.transform = 'translateX(150px)';
+
+            await delay(600);
+            if(v !== animVer) return;
+
+            // Create IR Box
+            const irBox = document.createElement('div');
+            irBox.className = 'code-box right-0 top-44 w-[350px] font-mono text-sm leading-relaxed';
+            irBox.style.transform = 'translateX(150px)';
+            
+            irBox.innerHTML = `
+                <div class="text-slate-400 text-xs mb-3 uppercase tracking-wider font-bold border-b border-slate-700 pb-2">3-Address Code (IR)</div>
+                <div id="ir-lines" class="space-y-2"></div>
+            `;
+            nodesLayer.appendChild(irBox);
+
+            await delay(100);
+            irBox.style.opacity = 1;
+            
+            const irLinesContainer = document.getElementById('ir-lines');
+
+            const irSteps = [
+                { text: '<span class="text-slate-400">t1</span> = <span class="text-amber-400">inttofloat</span>(<span class="text-emerald-400">60</span>)', nodes: ['node-itf', 'node-num'] },
+                { text: '<span class="text-slate-400">t2</span> = <span class="text-blue-400">id(rate)</span> <span class="text-purple-400">*</span> <span class="text-slate-400">t1</span>', nodes: ['node-mult', 'node-rate'] },
+                { text: '<span class="text-slate-400">t3</span> = <span class="text-blue-400">id(initial)</span> <span class="text-purple-400">+</span> <span class="text-slate-400">t2</span>', nodes: ['node-plus', 'node-init'] },
+                { text: '<span class="text-blue-400">id(position)</span> <span class="text-purple-400">=</span> <span class="text-slate-400">t3</span>', nodes: ['node-eq', 'node-pos'] }
+            ];
+
+            await delay(1000);
+            if(v !== animVer) return;
+
+            for (const step of irSteps) {
+                if(v !== animVer) return;
+
+                // Highlight Tree nodes
+                step.nodes.forEach(id => {
+                    document.getElementById(id).classList.add('highlight-glow');
+                });
+
+                // Add IR line
+                const lineEl = document.createElement('div');
+                lineEl.className = 'ir-line';
+                lineEl.innerHTML = step.text;
+                irLinesContainer.appendChild(lineEl);
+                
+                await delay(50);
+                lineEl.style.opacity = 1;
+                lineEl.style.transform = 'translateX(0)';
+
+                await delay(1200);
+                if(v !== animVer) return;
+
+                // Remove highlight
+                step.nodes.forEach(id => {
+                    document.getElementById(id).classList.remove('highlight-glow');
+                });
+            }
+        }
+
+        // --- CONTROLLER ---
+
+        function renderPhase(index) {
+            resetCanvas();
+            const v = animVer;
+            
+            switch(index) {
+                case 0: runIntro(v); break;
+                case 1: runLexer(v); break;
+                case 2: runParser(v); break;
+                case 3: runSemantic(v); break;
+                case 4: runIR(v); break;
+            }
+        }
+
+        window.goToStep = function(index) {
+            if (index < 0 || index >= phases.length) return;
+            currentStep = index;
+            updateSidebar();
+            renderPhase(currentStep);
+        };
+
+        btnNext.addEventListener('click', () => goToStep(currentStep + 1));
+        btnPrev.addEventListener('click', () => goToStep(currentStep - 1));
+
+        // Initialization
+        scaleCanvas();
+        updateSidebar();
+        renderPhase(0);
+
+    </script>
+</body>
+</html>
